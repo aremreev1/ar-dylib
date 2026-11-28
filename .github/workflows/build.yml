@@ -13,12 +13,13 @@ jobs:
       - name: Compile AriosMenuKey.dylib
         run: |
           mkdir -p build_objs
-          clang++ -fobjc-arc -shared -arch arm64 \
+          clang++ -fobjc-arc -fvisibility=hidden -shared -arch arm64 \
             -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
             -miphoneos-version-min=14.0 \
-            src/AriosMenuKey.mm \
+            -x objective-c++ Tweak.xm src/AriosMenuKey.mm \
             -framework Foundation -framework UIKit -framework CoreGraphics -framework Security -framework QuartzCore \
             -o AriosMenuKey.dylib
+          strip -x AriosMenuKey.dylib || true
           ls -lh AriosMenuKey.dylib
 
       - name: Upload Dylib Artifact
