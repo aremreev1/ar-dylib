@@ -295,82 +295,90 @@ static NSString *ARDeviceUUID(void) {
     CGRect b = win.bounds;
 
     CGFloat w = MIN(340.0, b.size.width - 44.0);
-    CGFloat h = 278.0;
+    CGFloat h = 282.0;
 
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - w) * 0.5,
                                                           (b.size.height - h) * 0.5,
                                                           w, h)];
     card.backgroundColor = [UIColor colorWithRed:0.05 green:0.08 blue:0.13 alpha:0.97];
     card.layer.cornerRadius = 16.0;
-    card.layer.borderWidth = 1.5;
-    card.layer.borderColor = [UIColor colorWithRed:0.75 green:0.25 blue:0.95 alpha:0.85].CGColor;
+    card.layer.borderWidth = 1.8;
+    card.layer.borderColor = [UIColor colorWithRed:0.20 green:0.78 blue:0.98 alpha:0.95].CGColor;
+    card.layer.shadowColor = [UIColor colorWithRed:0.72 green:0.22 blue:0.95 alpha:1.0].CGColor;
+    card.layer.shadowOffset = CGSizeZero;
+    card.layer.shadowRadius = 14.0;
+    card.layer.shadowOpacity = 0.85;
     card.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                            UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
 
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 14, w - 32, 24)];
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 16, w - 32, 24)];
     title.text = @"ARIOS VIP";
     title.textColor = [UIColor whiteColor];
-    title.font = [UIFont boldSystemFontOfSize:18];
+    title.font = [UIFont boldSystemFontOfSize:19];
     title.textAlignment = NSTextAlignmentCenter;
     [card addSubview:title];
 
-    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 38, w - 32, 20)];
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 42, w - 32, 20)];
     sub.text = ARText(@"Enter your license key to continue", @"Devam etmek için lisans key girin");
-    sub.textColor = [UIColor colorWithWhite:0.75 alpha:1.0];
+    sub.textColor = [UIColor colorWithWhite:0.76 alpha:1.0];
     sub.font = [UIFont systemFontOfSize:12];
     sub.textAlignment = NSTextAlignmentCenter;
     [card addSubview:sub];
 
-    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(16, 68, w - 32, 42)];
+    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(16, 72, w - 32, 44)];
     tf.placeholder = ARText(@"Enter key...", @"Key girin...");
     tf.textColor = [UIColor whiteColor];
-    tf.backgroundColor = [UIColor colorWithRed:0.09 green:0.12 blue:0.18 alpha:1.0];
+    tf.attributedPlaceholder = [[NSAttributedString alloc] initWithString:tf.placeholder
+                                                               attributes:@{NSForegroundColorAttributeName: [UIColor colorWithWhite:0.55 alpha:1.0]}];
+    tf.backgroundColor = [UIColor colorWithRed:0.08 green:0.11 blue:0.17 alpha:1.0];
     tf.layer.cornerRadius = 10.0;
     tf.layer.borderWidth = 1.0;
-    tf.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.16].CGColor;
+    tf.layer.borderColor = [UIColor colorWithWhite:1.0 alpha:0.22].CGColor;
     tf.font = [UIFont systemFontOfSize:13];
     tf.autocorrectionType = UITextAutocorrectionTypeNo;
     tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
 
     UIButton *pasteBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    pasteBtn.frame = CGRectMake(0, 0, 64, 38);
-    [pasteBtn setTitle:ARText(@"📋 PASTE", @"📋 YAPIŞTIR") forState:UIControlStateNormal];
-    [pasteBtn setTitleColor:[UIColor colorWithRed:0.75 green:0.78 blue:0.85 alpha:1.0] forState:UIControlStateNormal];
-    pasteBtn.titleLabel.font = [UIFont systemFontOfSize:10 weight:UIFontWeightBold];
+    pasteBtn.frame = CGRectMake(0, 0, 58, 40);
+    [pasteBtn setTitle:ARText(@"📋\nPASTE", @"📋\nYAPIŞTIR") forState:UIControlStateNormal];
+    pasteBtn.titleLabel.numberOfLines = 2;
+    pasteBtn.titleLabel.textAlignment = NSTextAlignmentCenter;
+    [pasteBtn setTitleColor:[UIColor colorWithRed:0.75 green:0.80 blue:0.88 alpha:1.0] forState:UIControlStateNormal];
+    pasteBtn.titleLabel.font = [UIFont systemFontOfSize:9 weight:UIFontWeightBold];
     [pasteBtn addTarget:self action:@selector(pasteKey) forControlEvents:UIControlEventTouchUpInside];
     tf.rightView = pasteBtn;
     tf.rightViewMode = UITextFieldViewModeAlways;
 
-    tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 42)];
+    tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 12, 44)];
     tf.leftViewMode = UITextFieldViewModeAlways;
 
     [card addSubview:tf];
     _keyInput = tf;
 
     UIButton *loginBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    loginBtn.frame = CGRectMake(16, 120, w - 32, 42);
-    loginBtn.backgroundColor = [UIColor colorWithRed:0.06 green:0.75 blue:0.98 alpha:1.0];
+    loginBtn.frame = CGRectMake(16, 126, w - 32, 42);
+    loginBtn.backgroundColor = [UIColor colorWithRed:0.15 green:0.78 blue:0.96 alpha:1.0];
     loginBtn.layer.cornerRadius = 10.0;
     [loginBtn setTitle:ARText(@"Login", @"Giriş") forState:UIControlStateNormal];
-    [loginBtn setTitleColor:[UIColor colorWithRed:0.03 green:0.06 blue:0.10 alpha:1.0] forState:UIControlStateNormal];
+    [loginBtn setTitleColor:[UIColor colorWithRed:0.04 green:0.07 blue:0.12 alpha:1.0] forState:UIControlStateNormal];
     loginBtn.titleLabel.font = [UIFont boldSystemFontOfSize:15];
     [loginBtn addTarget:self action:@selector(onLoginTap) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:loginBtn];
 
     UIButton *tgBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    tgBtn.frame = CGRectMake(34, 170, w - 68, 34);
-    tgBtn.backgroundColor = [UIColor colorWithRed:0.09 green:0.13 blue:0.20 alpha:1.0];
+    tgBtn.frame = CGRectMake(44, 178, w - 88, 34);
+    tgBtn.backgroundColor = [UIColor colorWithRed:0.08 green:0.12 blue:0.19 alpha:1.0];
     tgBtn.layer.cornerRadius = 9.0;
     tgBtn.layer.borderWidth = 1.0;
-    tgBtn.layer.borderColor = [UIColor colorWithRed:0.15 green:0.65 blue:0.95 alpha:0.5].CGColor;
+    tgBtn.layer.borderColor = [UIColor colorWithRed:0.20 green:0.72 blue:0.95 alpha:0.65].CGColor;
     NSString *prefix = ARText(@"Help: ", @"Destek: ");
     [tgBtn setTitle:[NSString stringWithFormat:@"✈️ %@%@", prefix, ARSupportHandle()] forState:UIControlStateNormal];
-    [tgBtn setTitleColor:[UIColor colorWithRed:0.35 green:0.80 blue:1.0 alpha:1.0] forState:UIControlStateNormal];
+    [tgBtn setTitleColor:[UIColor colorWithRed:0.35 green:0.82 blue:1.0 alpha:1.0] forState:UIControlStateNormal];
     tgBtn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightSemibold];
     [tgBtn addTarget:self action:@selector(openSupport) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:tgBtn];
 
-    UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(16, 210, w - 32, 56)];
+    UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(16, 218, w - 32, 52)];
     st.numberOfLines = 2;
     st.textAlignment = NSTextAlignmentCenter;
     st.font = [UIFont systemFontOfSize:12 weight:UIFontWeightSemibold];
@@ -514,6 +522,9 @@ static NSString *ARDeviceUUID(void) {
                 if ([code isEqualToString:@"expired"] || [status containsString:@"süresi"]) {
                     self->_statusLbl.textColor = [UIColor systemOrangeColor];
                     self->_statusLbl.text = ARText(@"Key Expired", @"Key Süresi Dolmuş");
+                } else if ([code isEqualToString:@"device_limit_reached"]) {
+                    self->_statusLbl.textColor = [UIColor systemRedColor];
+                    self->_statusLbl.text = ARText(@"Device Limit Reached", @"Cihaz Limiti Doldu");
                 } else if ([code isEqualToString:@"inactive"] || [code isEqualToString:@"not_found"] || [status containsString:@"silindi"] || [status containsString:@"iptal"]) {
                     self->_statusLbl.textColor = [UIColor systemRedColor];
                     self->_statusLbl.text = ARText(@"Key Not Active", @"Key Aktif Değil");
