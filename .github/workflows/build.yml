@@ -1,0 +1,29 @@
+name: Build AriosMenuKey Dylib
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Link AriosMenuKey.dylib
+        run: |
+          mkdir -p arios_out
+          tar -xzf arios_objs.tar.gz -C arios_out
+          clang++ -fobjc-arc -shared -arch arm64 \
+            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
+            -miphoneos-version-min=14.0 \
+            arios_out/build_objs/*.o \
+            -framework Foundation -framework UIKit -framework CoreGraphics -framework Security \
+            -o AriosMenuKey.dylib
+          ls -lh AriosMenuKey.dylib
+
+      - name: Upload Dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: AriosMenuKey-dylib
+          path: AriosMenuKey.dylib
