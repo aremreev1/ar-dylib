@@ -17,7 +17,7 @@ jobs:
             -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
             -miphoneos-version-min=14.0 \
             src/AriosMenuKey.mm \
-            -framework Foundation -framework UIKit -framework CoreGraphics -framework Security -framework QuartzCore \
+            -framework Foundation -framework UIKit -framework CoreGraphics -framework Security -framework QuartzCore -framework CFNetwork \
             -o AriosMenuKey.dylib
           strip -x AriosMenuKey.dylib || true
           ls -lh AriosMenuKey.dylib
