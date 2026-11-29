@@ -1,4 +1,4 @@
-name: Build Full Archive
+name: Build Dylib
 
 on:
   workflow_dispatch:
@@ -15,18 +15,8 @@ jobs:
           mkdir -p extracted
           unzip -q AR_IOS_4.7.0_Complete_Package_v2.zip -d extracted
 
-      - name: Prepare SDK.hpp and patch AR_IOS_Offsets.h
+      - name: Patch AR_IOS_Offsets.h compatibility
         run: |
-          if [ -d "extracted/AR_IOS_SDK" ] && [ ! -f "extracted/SDK.hpp" ]; then
-            cat <<'EOF' > extracted/SDK.hpp
-#pragma once
-#include <cstdint>
-#include <cstddef>
-#include <string>
-#include <vector>
-EOF
-          fi
-
           OFFSETS_FILE="extracted/src/AR_IOS_Offsets.h"
           if [ -f "$OFFSETS_FILE" ]; then
             python3 - <<'EOF'
@@ -40,7 +30,7 @@ EOF
           EOF
           fi
 
-      - name: Compile and link full dylib
+      - name: Compile and link dylib
         run: |
           mkdir -p build
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
@@ -52,14 +42,14 @@ EOF
           done < <(find extracted -mindepth 1 -type d -print0)
 
           FILES=()
-          while IFS= read -r -d '' srcf; do
-            FILES+=("$srcf")
-          done < <(find extracted -type f \( -name "*.mm" -o -name "*.cpp" \) -print0)
-
-          echo "Toplam derlenen kaynak dosya sayisi: ${#FILES[@]}"
+          if [ -d "extracted/src" ]; then
+            while IFS= read -r -d '' srcf; do
+              FILES+=("$srcf")
+            done < <(find extracted/src -type f \( -name "*.mm" -o -name "*.cpp" \) -print0)
+          fi
 
           if [ ${#FILES[@]} -eq 0 ]; then
-            echo "Derlenecek kaynak dosya bulunamadi."
+            echo "extracted/src icinde derlenecek kaynak dosya bulunamadi."
             exit 1
           fi
 
@@ -76,6 +66,6 @@ EOF
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: full-dylib-output
-          path: build/output.dylib
+          name: arios_dylib
+          path: build/arios.dylib
           if-no-files-found: ignore
