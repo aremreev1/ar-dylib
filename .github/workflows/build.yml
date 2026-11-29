@@ -52,7 +52,8 @@ jobs:
           fi
 
           clang++ -target "$TARGET" -isysroot "$SDK_PATH" \
-            -fobjc-arc -dynamiclib "${INCLUDE_ARGS[@]}" "${FILES[@]}" \
+            -fobjc-arc -dynamiclib -Wno-deprecated-declarations \
+            "${INCLUDE_ARGS[@]}" "${FILES[@]}" \
             -framework Foundation -framework UIKit -framework Security -framework QuartzCore \
             -o build/output.dylib
 
