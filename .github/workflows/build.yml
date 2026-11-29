@@ -21,13 +21,13 @@ jobs:
           OFFSETS_FILE="extracted/src/AR_IOS_Offsets.h"
           if [ -f "$OFFSETS_FILE" ]; then
             python3 - <<'EOF'
-from pathlib import Path
-p = Path("extracted/src/AR_IOS_Offsets.h")
-text = p.read_text(encoding="utf-8", errors="ignore")
-text = text.replace("mach_vm_size_t outSize", "vm_size_t outSize")
-text = text.replace("mach_vm_size_t outSize =", "vm_size_t outSize =")
-p.write_text(text, encoding="utf-8")
-EOF
+          from pathlib import Path
+          p = Path("extracted/src/AR_IOS_Offsets.h")
+          text = p.read_text(encoding="utf-8", errors="ignore")
+          text = text.replace("mach_vm_size_t outSize", "vm_size_t outSize")
+          text = text.replace("mach_vm_size_t outSize =", "vm_size_t outSize =")
+          p.write_text(text, encoding="utf-8")
+          EOF
           fi
 
       - name: Compile sources and SDK paths
