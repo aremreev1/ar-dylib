@@ -1,4 +1,4 @@
-name: Build Archive
+name: Build Full Archive
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ jobs:
       - name: Compile sources and SDK paths
         run: |
           mkdir -p build
-          SYSROOT=$(xcrun --sdk iphoneos --show-sdk-path)
+          SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
           TARGET="arm64-apple-ios14.0"
           SRC_DIR="extracted/src"
           SDK_DIR="extracted/AR_IOS_SDK"
@@ -51,7 +51,7 @@ jobs:
             exit 1
           fi
 
-          clang++ -target "$TARGET" -isysroot "$SYSROOT" \
+          clang++ -target "$TARGET" -isysroot "$SDK_PATH" \
             -fobjc-arc -dynamiclib "${INCLUDE_ARGS[@]}" "${FILES[@]}" \
             -framework Foundation -framework UIKit -framework Security -framework QuartzCore \
             -o build/output.dylib
