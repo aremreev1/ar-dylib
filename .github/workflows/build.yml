@@ -1,4 +1,4 @@
-name: Build Archive
+name: Build Full Archive
 
 on:
   workflow_dispatch:
@@ -10,36 +10,52 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract zip archive
+      - name: Unzip archive
         run: |
           mkdir -p extracted
           unzip -q AR_IOS_4.7.0_Complete_Package_v2_2.zip -d extracted
-          ls -la extracted
+          find extracted -maxdepth 3
 
-      - name: Compile dylib
+      - name: Compile sources and SDK paths
         run: |
           mkdir -p build
-          SRC_DIR="extracted"
-          if [ -d "extracted/src" ]; then
-            SRC_DIR="extracted/src"
-          fi
+          SRC_DIR="extracted/src"
           SDK_DIR="extracted/AR_IOS_SDK"
-          FLAGS="-fobjc-arc -dynamiclib"
-          if [ -d "$SDK_DIR" ]; then
-            FLAGS="$FLAGS -I$SDK_DIR"
+          INCLUDE_ARGS=()
+          if [ -d "$SRC_DIR" ]; then
+            INCLUDE_ARGS+=("-I$SRC_DIR")
           fi
+          if [ -d "$SDK_DIR" ]; then
+            INCLUDE_ARGS+=("-I$SDK_DIR")
+            while IFS= read -r -d '' sub; do
+              INCLUDE_ARGS+=("-I$sub")
+            done < <(find "$SDK_DIR" -mindepth 1 -type d -print0)
+          fi
+
           shopt -s nullglob
-          FILES=("$SRC_DIR"/*.mm "$SRC_DIR"/*.cpp)
+          FILES=()
+          if [ -d "$SRC_DIR" ]; then
+            FILES+=("$SRC_DIR"/*.mm "$SRC_DIR"/*.cpp)
+          fi
+          if [ -d "$SDK_DIR" ]; then
+            while IFS= read -r -d '' cppf; do
+              FILES+=("$ppf")
+            done < <(find "$SDK_DIR" -type f -name "*.cpp" -print0)
+          fi
+
           if [ ${#FILES[@]} -eq 0 ]; then
-            echo "Kaynak dosyasi bulunamadi."
+            echo "Derlenecek kaynak dosya bulunamadi."
             exit 1
           fi
-          clang++ $FLAGS "${FILES[@]}" -framework Foundation -framework UIKit -o build/output.dylib
+
+          clang++ -fobjc-arc -dynamiclib "${INCLUDE_ARGS[@]}" "${FILES[@]}" \
+            -framework Foundation -framework UIKit -framework Security -framework QuartzCore \
+            -o build/output.dylib
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: build-output
+          name: full-dylib-output
           path: build/output.dylib
           if-no-files-found: ignore
