@@ -31,7 +31,7 @@ jobs:
           EOF
           fi
 
-      - name: Compile sources and SDK paths
+      - name: Compile and link dylib
         run: |
           mkdir -p build
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
@@ -68,9 +68,12 @@ jobs:
 
           clang++ -target "$TARGET" -isysroot "$SDK_PATH" \
             -fobjc-arc -dynamiclib -Wno-deprecated-declarations \
+            -Wl,-undefined,dynamic_lookup \
             "${INCLUDE_ARGS[@]}" "${FILES[@]}" \
             -framework Foundation -framework UIKit -framework Security -framework QuartzCore \
             -o build/output.dylib
+
+          ls -lh build/output.dylib
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
