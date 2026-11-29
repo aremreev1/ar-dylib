@@ -43,11 +43,13 @@ jobs:
 
           FILES=()
           while IFS= read -r -d '' srcf; do
+            if grep -qE '#include\s+["<]\.\./SDK\.hpp[">]' "$srcf" 2>/dev/null; then
+              continue
+            fi
             FILES+=("$srcf")
           done < <(find extracted -type f \( -name "*.mm" -o -name "*.cpp" \) -print0)
 
           echo "Derlenecek dosya sayisi: ${#FILES[@]}"
-          printf '%s\n' "${FILES[@]}"
 
           if [ ${#FILES[@]} -eq 0 ]; then
             echo "Derlenecek kaynak dosya bulunamadi."
