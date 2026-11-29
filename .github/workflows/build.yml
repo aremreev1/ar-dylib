@@ -49,7 +49,7 @@ jobs:
             FILES+=("$srcf")
           done < <(find extracted -type f \( -name "*.mm" -o -name "*.cpp" \) -print0)
 
-          echo "Derlenecek dosya sayisi: ${#FILES[@]}"
+          echo "Dahil edilen kaynak dosya sayisi: ${#FILES[@]}"
 
           if [ ${#FILES[@]} -eq 0 ]; then
             echo "Derlenecek kaynak dosya bulunamadi."
