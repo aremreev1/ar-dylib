@@ -15,8 +15,18 @@ jobs:
           mkdir -p extracted
           unzip -q AR_IOS_4.7.0_Complete_Package_v2.zip -d extracted
 
-      - name: Patch AR_IOS_Offsets.h compatibility
+      - name: Prepare SDK.hpp and patch AR_IOS_Offsets.h
         run: |
+          if [ -d "extracted/AR_IOS_SDK" ] && [ ! -f "extracted/SDK.hpp" ]; then
+            cat <<'EOF' > extracted/SDK.hpp
+#pragma once
+#include <cstdint>
+#include <cstddef>
+#include <string>
+#include <vector>
+EOF
+          fi
+
           OFFSETS_FILE="extracted/src/AR_IOS_Offsets.h"
           if [ -f "$OFFSETS_FILE" ]; then
             python3 - <<'EOF'
@@ -30,7 +40,7 @@ jobs:
           EOF
           fi
 
-      - name: Compile and link dylib
+      - name: Compile and link full dylib
         run: |
           mkdir -p build
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
@@ -43,13 +53,10 @@ jobs:
 
           FILES=()
           while IFS= read -r -d '' srcf; do
-            if grep -qE '#include\s+["<]\.\./SDK\.hpp[">]' "$srcf" 2>/dev/null; then
-              continue
-            fi
             FILES+=("$srcf")
           done < <(find extracted -type f \( -name "*.mm" -o -name "*.cpp" \) -print0)
 
-          echo "Derlenecek dosya sayisi: ${#FILES[@]}"
+          echo "Toplam derlenen kaynak dosya sayisi: ${#FILES[@]}"
 
           if [ ${#FILES[@]} -eq 0 ]; then
             echo "Derlenecek kaynak dosya bulunamadi."
