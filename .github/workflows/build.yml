@@ -19,8 +19,11 @@ jobs:
       - name: Compile sources and SDK paths
         run: |
           mkdir -p build
+          SYSROOT=$(xcrun --sdk iphoneos --show-sdk-path)
+          TARGET="arm64-apple-ios14.0"
           SRC_DIR="extracted/src"
           SDK_DIR="extracted/AR_IOS_SDK"
+
           INCLUDE_ARGS=()
           if [ -d "$SRC_DIR" ]; then
             INCLUDE_ARGS+=("-I$SRC_DIR")
@@ -48,7 +51,8 @@ jobs:
             exit 1
           fi
 
-          clang++ -fobjc-arc -dynamiclib "${INCLUDE_ARGS[@]}" "${FILES[@]}" \
+          clang++ -target "$TARGET" -isysroot "$SYSROOT" \
+            -fobjc-arc -dynamiclib "${INCLUDE_ARGS[@]}" "${FILES[@]}" \
             -framework Foundation -framework UIKit -framework Security -framework QuartzCore \
             -o build/output.dylib
 
