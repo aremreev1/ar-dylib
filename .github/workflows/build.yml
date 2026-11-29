@@ -14,7 +14,6 @@ jobs:
         run: |
           mkdir -p extracted
           unzip -q AR_IOS_4.7.0_Complete_Package_v2.zip -d extracted
-          find extracted -maxdepth 3
 
       - name: Patch AR_IOS_Offsets.h compatibility
         run: |
@@ -36,30 +35,19 @@ jobs:
           mkdir -p build
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
           TARGET="arm64-apple-ios14.0"
-          SRC_DIR="extracted/src"
-          SDK_DIR="extracted/AR_IOS_SDK"
 
-          INCLUDE_ARGS=()
-          if [ -d "$SRC_DIR" ]; then
-            INCLUDE_ARGS+=("-I$SRC_DIR")
-          fi
-          if [ -d "$SDK_DIR" ]; then
-            INCLUDE_ARGS+=("-I$SDK_DIR")
-            while IFS= read -r -d '' sub; do
-              INCLUDE_ARGS+=("-I$sub")
-            done < <(find "$SDK_DIR" -mindepth 1 -type d -print0)
-          fi
+          INCLUDE_ARGS=("-Iextracted" "-Iextracted/src" "-Iextracted/AR_IOS_SDK")
+          while IFS= read -r -d '' sub; do
+            INCLUDE_ARGS+=("-I$sub")
+          done < <(find extracted -mindepth 1 -type d -print0)
 
-          shopt -s nullglob
           FILES=()
-          if [ -d "$SRC_DIR" ]; then
-            FILES+=("$SRC_DIR"/*.mm "$SRC_DIR"/*.cpp)
-          fi
-          if [ -d "$SDK_DIR" ]; then
-            while IFS= read -r -d '' cppf; do
-              FILES+=("$ppf")
-            done < <(find "$SDK_DIR" -type f -name "*.cpp" -print0)
-          fi
+          while IFS= read -r -d '' srcf; do
+            FILES+=("$srcf")
+          done < <(find extracted -type f \( -name "*.mm" -o -name "*.cpp" \) -print0)
+
+          echo "Derlenecek dosya sayisi: ${#FILES[@]}"
+          printf '%s\n' "${FILES[@]}"
 
           if [ ${#FILES[@]} -eq 0 ]; then
             echo "Derlenecek kaynak dosya bulunamadi."
