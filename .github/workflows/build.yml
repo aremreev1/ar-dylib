@@ -16,7 +16,7 @@ jobs:
           unzip -q AR_IOS_4.7.0_Complete_Package_v2.zip -d extracted
           find extracted -maxdepth 3
 
-      - name: Patch outSize type mismatch in AR_IOS_Offsets.h
+      - name: Patch AR_IOS_Offsets.h compatibility
         run: |
           OFFSETS_FILE="extracted/src/AR_IOS_Offsets.h"
           if [ -f "$OFFSETS_FILE" ]; then
@@ -26,6 +26,7 @@ jobs:
           text = p.read_text(encoding="utf-8", errors="ignore")
           text = text.replace("mach_vm_size_t outSize", "vm_size_t outSize")
           text = text.replace("mach_vm_size_t outSize =", "vm_size_t outSize =")
+          text = text.replace("mach_vm_read_overwrite(", "vm_read_overwrite(")
           p.write_text(text, encoding="utf-8")
           EOF
           fi
