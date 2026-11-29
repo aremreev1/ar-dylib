@@ -1,4 +1,4 @@
-name: Build Full Archive
+name: Build Archive
 
 on:
   workflow_dispatch:
@@ -10,10 +10,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Unzip archive
+      - name: Extract zip archive
         run: |
           mkdir -p extracted
-          unzip -q AR_IOS_4.7.0_Complete_Package_v2_2.zip -d extracted
+          unzip -q AR_IOS_4.7.0_Complete_Package_v2.zip -d extracted
           find extracted -maxdepth 3
 
       - name: Compile sources and SDK paths
