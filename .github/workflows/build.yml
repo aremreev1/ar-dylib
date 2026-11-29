@@ -1,29 +1,45 @@
-name: Build AriosMenuKey Dylib
+name: Build Archive
 
 on:
   workflow_dispatch:
-  push:
 
 jobs:
   build:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Compile AriosMenuKey.dylib
+      - name: Extract zip from root
         run: |
-          mkdir -p build_objs
-          clang++ -fobjc-arc -fvisibility=hidden -shared -arch arm64 \
-            -isysroot "$(xcrun --sdk iphoneos --show-sdk-path)" \
-            -miphoneos-version-min=14.0 \
-            src/AriosMenuKey.mm \
-            -framework Foundation -framework UIKit -framework CoreGraphics -framework Security -framework QuartzCore -framework CFNetwork \
-            -o AriosMenuKey.dylib
-          strip -x AriosMenuKey.dylib || true
-          ls -lh AriosMenuKey.dylib
+          mkdir -p extracted
+          unzip -q AR_IOS_4.7.0_Complete_Package_v2_2.zip -d extracted
+          ls -la extracted
 
-      - name: Upload Dylib Artifact
+      - name: Build project
+        run: |
+          mkdir -p build
+          SRC_DIR="extracted"
+          if [ -d "extracted/src" ]; then
+            SRC_DIR="extracted/src"
+          fi
+          SDK_DIR="extracted/AR_IOS_SDK"
+          CLANG_FLAGS="-fobjc-arc -dynamiclib"
+          if [ -d "$SDK_DIR" ]; then
+            CLANG_FLAGS="$CLANG_FLAGS -I$SDK_DIR"
+          fi
+          shopt -s nullglob
+          SOURCES=("$SRC_DIR"/*.mm "$SRC_DIR"/*.cpp)
+          if [ ${#SOURCES[@]} -eq 0 ]; then
+            echo "Derlenebilir .mm veya .cpp kaynak dosyasi bulunamadi."
+            exit 1
+          fi
+          clang++ $CLANG_FLAGS "${SOURCES[@]}" -framework Foundation -framework UIKit -o build/output.dylib
+
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: AriosMenuKey-dylib
-          path: AriosMenuKey.dylib
+          name: build-output
+          path: build/output.dylib
+          if-no-files-found: ignore
