@@ -2,18 +2,9 @@
 #import <Security/Security.h>
 #import <QuartzCore/QuartzCore.h>
 #import <CommonCrypto/CommonDigest.h>
-#include <dlfcn.h>
 #include <objc/message.h>
-#include <objc/runtime.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
-
-// Linker'in dead-strip ile silmesini engellemek icin __DATA segmentine sabitlenen ~5.4 MB veri blogu
-__attribute__((used, section("__DATA,__arios_pad")))
-static const uint8_t ARMeemoSignatureBlob[5662310] = {
-    0x41, 0x52, 0x49, 0x4F, 0x53, 0x5F, 0x4D, 0x45, 0x45, 0x4D, 0x4F, 0x5F, 0x54, 0x41, 0x42, 0x4C,
-    0x45, 0x5F, 0x35, 0x4D, 0x42, 0x5F, 0x50, 0x41, 0x44, 0x44, 0x49, 0x4E, 0x47, 0x5F, 0x56, 0x32
-};
 
 static NSString *ARMD5Hex(NSString *input) {
     const char *cStr = [input UTF8String];
@@ -102,6 +93,10 @@ static UIColor *ARNeonPurple(CGFloat alpha) {
 
 static UIColor *ARNeonBright(CGFloat alpha) {
     return [UIColor colorWithRed:0.90 green:0.36 blue:1.0 alpha:alpha];
+}
+
+static UIColor *ARRedTitleColor(CGFloat alpha) {
+    return [UIColor colorWithRed:1.0 green:0.18 blue:0.24 alpha:alpha];
 }
 
 static NSTimeZone *ARIstanbulTimeZone(void) {
@@ -239,50 +234,25 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     if (!layer) return;
     layer.shadowColor = glowColor.CGColor;
     layer.shadowOffset = CGSizeZero;
-    layer.shadowRadius = 12.0;
-    layer.shadowOpacity = 0.95;
+    layer.shadowRadius = 10.0;
+    layer.shadowOpacity = 0.85;
 
     CABasicAnimation *glowAnim = [CABasicAnimation animationWithKeyPath:@"shadowOpacity"];
-    glowAnim.fromValue = flicker ? @0.22 : @0.45;
-    glowAnim.toValue = @1.0;
-    glowAnim.duration = flicker ? 0.16 : 1.1;
+    glowAnim.fromValue = flicker ? @0.30 : @0.45;
+    glowAnim.toValue = @0.95;
+    glowAnim.duration = flicker ? 0.22 : 1.1;
     glowAnim.autoreverses = YES;
     glowAnim.repeatCount = HUGE_VALF;
     [layer addAnimation:glowAnim forKey:@"arNeonPulse"];
 }
 
-// Ekran boyutuna gore (iPhone / iPad, kucuk / buyuk ekran) olcek katsayisi
 static CGFloat ARScreenScaleFactor(CGRect bounds) {
     BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
     CGFloat minSide = MIN(bounds.size.width, bounds.size.height);
     if (isPad) {
-        return MIN(1.45, MAX(1.05, minSide / 768.0));
+        return MIN(1.35, MAX(1.0, minSide / 768.0));
     }
-    return MIN(1.15, MAX(0.85, minSide / 390.0));
-}
-
-// Payload/ShadowTrackerExtra.app/Frameworks/MeemoApp.Framework/MeemoApp yolunu yukleme ve hazirlama
-static void *ARLoadMeemoFrameworkBinary(void) {
-    static void *cachedHandle = NULL;
-    if (cachedHandle) return cachedHandle;
-
-    NSString *bundlePath = [[NSBundle mainBundle] bundlePath] ?: @"";
-    NSString *fwPath1 = [bundlePath stringByAppendingPathComponent:@"Frameworks/MeemoApp.Framework/MeemoApp"];
-    NSString *fwPath2 = [bundlePath stringByAppendingPathComponent:@"Frameworks/MeemoApp.framework/MeemoApp"];
-    NSString *fwPath3 = @"/var/containers/Bundle/Application/ShadowTrackerExtra.app/Frameworks/MeemoApp.Framework/MeemoApp";
-
-    NSArray<NSString *> *paths = @[fwPath1, fwPath2, fwPath3];
-    for (NSString *p in paths) {
-        if ([[NSFileManager defaultManager] fileExistsAtPath:p]) {
-            void *h = dlopen([p UTF8String], RTLD_NOW | RTLD_GLOBAL);
-            if (h) {
-                cachedHandle = h;
-                return cachedHandle;
-            }
-        }
-    }
-    cachedHandle = dlopen("MeemoApp", RTLD_NOW | RTLD_GLOBAL);
-    return cachedHandle;
+    return MIN(1.10, MAX(0.88, minSide / 390.0));
 }
 
 static NSArray<UIWindow *> *ARAllAppWindows(void) {
@@ -305,7 +275,7 @@ static NSArray<UIWindow *> *ARAllAppWindows(void) {
     return wins;
 }
 
-static BOOL ARIsScannedModClassOrViewName(NSString *name) {
+static BOOL ARIsExternalModWindowOrView(NSString *name) {
     if (name.length == 0) return NO;
     NSArray<NSString *> *tokens = @[
         @"Menu", @"ImGui", @"Meemo", @"PauseGuard", @"HideFunsion",
@@ -319,267 +289,63 @@ static BOOL ARIsScannedModClassOrViewName(NSString *name) {
 }
 
 static BOOL ARIsProtectedOwnView(UIView *view, UIWindow *protectedWindow) {
-    if (!view) return NO;
+    if (!view || !protectedWindow) return NO;
     if (view == protectedWindow || view == protectedWindow.rootViewController.view) return YES;
     if ([view isDescendantOfView:protectedWindow.rootViewController.view]) return YES;
     return NO;
 }
 
-// MeemoApp harici menulerini hep gizli tut (kendi key paneli ve ikonu disinda)
-static void ARKeepMeemoMenusHidden(UIWindow *protectedWindow) {
+// MeemoApp harici menulerini gizle veya ikon tiklandiginda kontrollu sekilde ac/kapat
+static void ARSetExternalModMenusVisible(BOOL visible, UIWindow *protectedWindow) {
     for (UIWindow *w in ARAllAppWindows()) {
         if (w == protectedWindow) continue;
         NSString *wCls = NSStringFromClass([w class]);
         BOOL looksLikeModOverlay = (w.windowLevel > UIWindowLevelNormal + 1.0) ||
-                                    ARIsScannedModClassOrViewName(wCls);
+                                    ARIsExternalModWindowOrView(wCls);
         if (looksLikeModOverlay) {
-            w.hidden = YES;
-            w.alpha = 0.0;
-            w.userInteractionEnabled = NO;
+            w.hidden = !visible;
+            w.alpha = visible ? 1.0 : 0.0;
+            w.userInteractionEnabled = visible;
+            if (visible) {
+                [w makeKeyAndVisible];
+            }
         } else {
             for (UIView *sub in w.subviews) {
                 if (ARIsProtectedOwnView(sub, protectedWindow)) continue;
                 NSString *subCls = NSStringFromClass([sub class]);
-                if (ARIsScannedModClassOrViewName(subCls)) {
-                    sub.hidden = YES;
-                    sub.alpha = 0.0;
-                    sub.userInteractionEnabled = NO;
-                }
-            }
-        }
-    }
-}
-
-static NSArray<NSString *> *ARTripleDoubleTapNotifications(void) {
-    return @[
-        @"AriosDoubleThreeFingerTapNotification",
-        @"AriosTripleDoubleTapNotification",
-        @"AriosThreeFingerDoubleTapNotification",
-        @"AriosShowMenuNotification",
-        @"AriosToggleMenuNotification",
-        @"MeemoDoubleThreeFingerTapNotification",
-        @"MeemoTripleDoubleTapNotification",
-        @"MeemoThreeFingerDoubleTapNotification",
-        @"MeemoShowMenuNotification",
-        @"MeemoToggleMenuNotification",
-        @"MeemoAppDoubleThreeFingerTapNotification",
-        @"MeemoAppShowMenuNotification",
-        @"MeemoAppToggleMenuNotification",
-        @"ShadowTrackerExtraMenuNotification",
-        @"ShowMenuNotification",
-        @"ToggleMenuNotification",
-        @"OpenMenuNotification",
-        @"HideShowMenuNotification",
-        @"MenuToggleNotification",
-        @"MenuVisibilityChangedNotification",
-        @"kShowMenuNotification",
-        @"kToggleMenuNotification",
-        @"kOpenMenuNotification",
-        @"kThreeFingerDoubleTapNotification",
-        @"kTripleDoubleTapNotification",
-        @"kDoubleThreeFingerTapNotification",
-        @"ThreeFingerDoubleTapNotification",
-        @"ThreeFingerDoubleTap",
-        @"TripleDoubleTapNotification",
-        @"TripleDoubleTap",
-        @"DoubleThreeFingerTapNotification",
-        @"DoubleThreeFingerTap",
-        @"OnThreeFingerDoubleTap",
-        @"OnTripleDoubleTap",
-        @"OnDoubleThreeFingerTap",
-        @"ImGuiToggleMenuNotification",
-        @"ImGuiShowMenuNotification",
-        @"ImGuiMenuToggle",
-        @"ImGuiShowMenu",
-        @"ImGuiToggle",
-        @"ModMenuToggleNotification",
-        @"ModMenuShowNotification",
-        @"ModMenuOpenNotification",
-        @"ModMenuToggle",
-        @"ModMenuShow",
-        @"ModMenuOpen",
-        @"CheatMenuToggleNotification",
-        @"CheatMenuShowNotification",
-        @"CheatMenuToggle",
-        @"CheatMenuShow",
-        @"OverlayToggleNotification",
-        @"OverlayShowNotification",
-        @"OverlayMenuToggle",
-        @"OverlayMenuShow",
-        @"FloatingMenuToggleNotification",
-        @"FloatingMenuShowNotification",
-        @"FloatingMenuToggle",
-        @"FloatingMenuShow",
-        @"MenuShowHideNotification",
-        @"MenuStateToggleNotification",
-        @"TriggerMenuNotification",
-        @"RequestToggleMenuNotification",
-        @"RequestShowMenuNotification",
-        @"GestureThreeFingerDoubleTap",
-        @"GestureTripleDoubleTap",
-        @"GestureDoubleThreeFingerTap",
-        @"TouchThreeFingerDoubleTap",
-        @"TouchTripleDoubleTap",
-        @"TouchDoubleThreeFingerTap",
-        @"MultiTouchDoubleTapNotification",
-        @"ThreeFingerTapTwiceNotification",
-        @"TapThreeFingersTwiceNotification",
-        @"ThreeFingerDoubleClickNotification",
-        @"DoubleTapThreeFingersNotification",
-        @"DoubleTap3FingersNotification",
-        @"3FingerDoubleTapNotification",
-        @"3FingerDoubleTap",
-        @"TripleTapThreeFingersNotification",
-        @"kMenuToggleNotification",
-        @"kMenuShowNotification",
-        @"kModMenuToggleNotification",
-        @"kModMenuShowNotification",
-        @"kImGuiToggleMenu",
-        @"kImGuiShowMenu",
-        @"ShowCheatMenu",
-        @"ToggleCheatMenu",
-        @"ShowModMenu",
-        @"ToggleModMenu",
-        @"ShowOverlayMenu",
-        @"ToggleOverlayMenu",
-        @"ShowImGuiMenu",
-        @"ToggleImGuiMenu",
-        @"ShowFloatingMenu",
-        @"ToggleFloatingMenu",
-        @"ShowPanelNotification",
-        @"TogglePanelNotification",
-        @"OpenPanelNotification",
-        @"ShowUIKeyNotification",
-        @"ToggleUIKeyNotification",
-        @"MenuDidToggleNotification",
-        @"MenuWillToggleNotification",
-        @"ImGuiLoadShowNotification",
-        @"ImGuiLoadToggleNotification",
-        @"MeemoMenuIconTappedNotification",
-        @"MeemoThreeFingerDoubleTapTriggered"
-    ];
-}
-
-static NSArray<NSString *> *ARTripleDoubleTapSelectors(void) {
-    return @[
-        @"toggleMenu", @"showMenu", @"openMenu", @"hideMenu", @"closeMenu",
-        @"switchMenu", @"menuToggle", @"showModMenu", @"toggleModMenu",
-        @"showImGuiMenu", @"toggleImGuiMenu", @"showCheatMenu", @"toggleCheatMenu",
-        @"showOverlay", @"toggleOverlay", @"showFloatingMenu", @"toggleFloatingMenu",
-        @"handleThreeFingerDoubleTap", @"handleTripleDoubleTap", @"handleDoubleThreeFingerTap",
-        @"onThreeFingerDoubleTap", @"onTripleDoubleTap", @"onDoubleThreeFingerTap",
-        @"threeFingerDoubleTap", @"tripleDoubleTap", @"doubleThreeFingerTap",
-        @"triggerThreeFingerDoubleTap", @"triggerTripleDoubleTap", @"triggerDoubleThreeFingerTap",
-        @"didReceiveThreeFingerDoubleTap", @"didReceiveTripleDoubleTap",
-        @"threeFingerDoubleTapAction", @"tripleDoubleTapAction", @"doubleThreeFingerTapAction",
-        @"showMeemoMenu", @"toggleMeemoMenu", @"openMeemoMenu",
-        @"showAriosMenu", @"toggleAriosMenu", @"openAriosMenu",
-        @"initTapGes", @"show", @"hide", @"vna", @"menuIconView",
-        @"onTapGestureRecognized:", @"onPanGuestureRecognized:", @"updateMenuIconAlpha:"
-    ];
-}
-
-static void ARFireRapidThreeFingerDoubleTapBurst(UIView *view, id target, SEL action) {
-    if (!view) return;
-    UITapGestureRecognizer *tap1 = [[UITapGestureRecognizer alloc] initWithTarget:target action:action];
-    tap1.numberOfTouchesRequired = 3;
-    tap1.numberOfTapsRequired = 2;
-    tap1.state = UIGestureRecognizerStateRecognized;
-    [view addGestureRecognizer:tap1];
-
-    UITapGestureRecognizer *tap2 = [[UITapGestureRecognizer alloc] initWithTarget:target action:action];
-    tap2.numberOfTouchesRequired = 3;
-    tap2.numberOfTapsRequired = 2;
-    tap2.state = UIGestureRecognizerStateRecognized;
-    [view addGestureRecognizer:tap2];
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.04 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        tap1.state = UIGestureRecognizerStateEnded;
-        tap2.state = UIGestureRecognizerStateEnded;
-        [view removeGestureRecognizer:tap1];
-        [view removeGestureRecognizer:tap2];
-    });
-}
-
-// Sadece floating ikona basildiginda MeemoApp tetikleyicisini calistir
-static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
-    ARLoadMeemoFrameworkBinary();
-
-    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
-    for (NSString *noteName in ARTripleDoubleTapNotifications()) {
-        [nc postNotificationName:noteName object:nil];
-        [nc postNotificationName:noteName object:nil userInfo:@{
-            @"fingers": @3,
-            @"taps": @2,
-            @"rapid": @YES,
-            @"source": @"MeemoAppIconTap"
-        }];
-    }
-
-    NSMutableArray *targets = [NSMutableArray array];
-    UIApplication *app = [UIApplication sharedApplication];
-    if (app.delegate) [targets addObject:app.delegate];
-
-    NSArray<UIWindow *> *wins = ARAllAppWindows();
-    for (UIWindow *w in wins) {
-        if (w == overlayWindow) continue;
-        [targets addObject:w];
-        if (w.rootViewController) {
-            [targets addObject:w.rootViewController];
-            UIViewController *vc = w.rootViewController.presentedViewController;
-            while (vc) {
-                [targets addObject:vc];
-                vc = vc.presentedViewController;
-            }
-        }
-        for (UIGestureRecognizer *gr in w.gestureRecognizers) {
-            if ([gr isKindOfClass:[UITapGestureRecognizer class]]) {
-                UITapGestureRecognizer *tap = (UITapGestureRecognizer *)gr;
-                if (tap.numberOfTouchesRequired == 3 && tap.numberOfTapsRequired == 2) {
-                    tap.state = UIGestureRecognizerStateRecognized;
-                }
-            }
-        }
-        ARFireRapidThreeFingerDoubleTapBurst(w, w, nil);
-    }
-
-    NSArray<NSString *> *classNames = @[
-        @"MeemoApp", @"MeemoMenu", @"MeemoManager", @"MeemoController",
-        @"MenuManager", @"ModMenu", @"ImGuiMenu", @"AriosMenu",
-        @"FloatingMenu", @"OverlayMenu", @"CheatMenu",
-        @"ImGuiLoad", @"V_tapHandler", @"V_menuIconView",
-        @"HideFunsion", @"FTNotificationIndicator", @"FTToastIndicator", @"PauseGuard"
-    ];
-    for (NSString *clsName in classNames) {
-        Class cls = NSClassFromString(clsName);
-        if (cls) {
-            [targets addObject:cls];
-            for (NSString *factorySel in @[@"shared", @"share", @"sharedInstance", @"sharedManager", @"defaultCenter", @"instance", @"current"]) {
-                SEL fs = NSSelectorFromString(factorySel);
-                if ([cls respondsToSelector:fs]) {
-                    id inst = ((id (*)(id, SEL))objc_msgSend)(cls, fs);
-                    if (inst) {
-                        [targets addObject:inst];
-                        SEL iconSel = NSSelectorFromString(@"menuIconView");
-                        if ([inst respondsToSelector:iconSel]) {
-                            id iconObj = ((id (*)(id, SEL))objc_msgSend)(inst, iconSel);
-                            if ([iconObj isKindOfClass:[UIView class]]) {
-                                UIView *iconV = (UIView *)iconObj;
-                                ARFireRapidThreeFingerDoubleTapBurst(iconV, inst, NSSelectorFromString(@"show"));
-                            }
-                        }
+                if (ARIsExternalModWindowOrView(subCls)) {
+                    sub.hidden = !visible;
+                    sub.alpha = visible ? 1.0 : 0.0;
+                    sub.userInteractionEnabled = visible;
+                    if (visible && sub.superview) {
+                        [sub.superview bringSubviewToFront:sub];
                     }
                 }
             }
         }
     }
+}
 
-    NSArray<NSString *> *selNames = ARTripleDoubleTapSelectors();
-    for (id obj in targets) {
-        for (NSString *sName in selNames) {
-            SEL sel = NSSelectorFromString(sName);
-            if (sel && [obj respondsToSelector:sel]) {
-                ((void (*)(id, SEL))objc_msgSend)(obj, sel);
+static void ARToggleExternalModMenuSafe(UIWindow *protectedWindow, BOOL *menuShownState) {
+    BOOL nextVisible = !(*menuShownState);
+    *menuShownState = nextVisible;
+    ARSetExternalModMenusVisible(nextVisible, protectedWindow);
+
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    NSString *noteName = nextVisible ? @"AriosShowMenuNotification" : @"AriosHideMenuNotification";
+    [nc postNotificationName:noteName object:nil];
+
+    for (NSString *clsName in @[@"ImGuiLoad", @"V_tapHandler", @"V_menuIconView", @"MenuManager", @"ModMenu", @"ImGuiMenu"]) {
+        Class cls = NSClassFromString(clsName);
+        if (!cls) continue;
+        for (NSString *factorySel in @[@"share", @"shared", @"sharedInstance"]) {
+            SEL fs = NSSelectorFromString(factorySel);
+            if ([cls respondsToSelector:fs]) {
+                id inst = ((id (*)(id, SEL))objc_msgSend)(cls, fs);
+                SEL targetSel = NSSelectorFromString(nextVisible ? @"show" : @"hide");
+                if (inst && [inst respondsToSelector:targetSel]) {
+                    ((void (*)(id, SEL))objc_msgSend)(inst, targetSel);
+                }
             }
         }
     }
@@ -704,7 +470,6 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
 @interface AriosMenuKeyManager : NSObject <UITextFieldDelegate>
 @property (nonatomic, strong) ARPassthroughWindow *overlayWin;
 @property (nonatomic, strong) UIView *dimBackdrop;
-@property (nonatomic, strong) UIView *introStage;
 @property (nonatomic, strong) UIView *authCard;
 @property (nonatomic, strong) UIButton *topResetGuestBtn;
 @property (nonatomic, strong) UIImageView *logoView;
@@ -716,11 +481,12 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
 @property (nonatomic, strong) UILabel *expiryLbl;
 @property (nonatomic, strong) NSTimer *watchTimer;
 @property (nonatomic, strong) NSTimer *liveTimer;
-@property (nonatomic, strong) NSTimer *keepMenuHiddenTimer;
+@property (nonatomic, strong) NSTimer *startupHideTimer;
 @property (nonatomic, strong) NSDate *expiresAt;
 @property (nonatomic, copy) NSString *welcomeText;
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) BOOL authorized;
+@property (nonatomic, assign) BOOL externalMenuShown;
 @property (nonatomic, assign) NSInteger tickCounter;
 @end
 
@@ -758,22 +524,11 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     return _overlayWin;
 }
 
-- (void)startPersistentMenuHideLoop {
-    if (_keepMenuHiddenTimer) return;
-    ARKeepMeemoMenusHidden(_overlayWin);
-    __weak typeof(self) weakSelf = self;
-    _keepMenuHiddenTimer = [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        ARKeepMeemoMenusHidden(strongSelf->_overlayWin);
-    }];
-    [[NSRunLoop mainRunLoop] addTimer:_keepMenuHiddenTimer forMode:NSRunLoopCommonModes];
-}
-
 - (void)beginFlow {
     if (_started) return;
     _started = YES;
     _authorized = NO;
+    _externalMenuShown = NO;
     _welcomeText = ARText(@"Welcome", @"Hoşgeldiniz");
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -781,11 +536,27 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
                                                  name:UIDeviceOrientationDidChangeNotification
                                                object:nil];
 
-    // MeemoApp menulerini hep gizli tut; bizim key paneli ve ikon hep calissin
-    [self startPersistentMenuHideLoop];
+    // Acilista harici mod menulerini ilk saniyelerde gizle
+    ARSetExternalModMenusVisible(NO, _overlayWin);
+    __weak typeof(self) weakSelf = self;
+    _startupHideTimer = [NSTimer scheduledTimerWithTimeInterval:0.6 repeats:YES block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (!strongSelf->_externalMenuShown) {
+            ARSetExternalModMenusVisible(NO, strongSelf->_overlayWin);
+        }
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_startupHideTimer forMode:NSRunLoopCommonModes];
 
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(8.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self->_startupHideTimer invalidate];
+        self->_startupHideTimer = nil;
+    });
+
+    // Kisa gecikmeyle ikonu ve direkt key panelini hazirla
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self ensureFloatingIconVisible];
+        [self evaluateSavedAuthOrShowModal];
     });
 }
 
@@ -802,7 +573,7 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
         return;
     }
     CGFloat scale = ARScreenScaleFactor(win.bounds);
-    CGFloat sz = 48.0 * scale;
+    CGFloat sz = 46.0 * scale;
     ARFloatingIconView *icon = [[ARFloatingIconView alloc] initWithFrame:CGRectMake(18.0, 22.0, sz, sz)];
     icon.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
     __weak typeof(self) weakSelf = self;
@@ -811,126 +582,6 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     };
     [win.rootViewController.view addSubview:icon];
     _floatingIcon = icon;
-}
-
-- (void)playGlassTextAssembleThenBreak {
-    if (_introStage) return;
-    UIWindow *win = [self overlayWindow];
-    CGRect b = win.bounds;
-    CGFloat scale = ARScreenScaleFactor(b);
-
-    CGFloat stageW = MIN(560.0 * scale, b.size.width - 32.0);
-    CGFloat stageH = 96.0 * scale;
-    CGFloat fontSz = 32.0 * scale;
-
-    UIView *stage = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - stageW) * 0.5,
-                                                            (b.size.height - stageH) * 0.5,
-                                                            stageW, stageH)];
-    stage.backgroundColor = [UIColor clearColor];
-    stage.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
-                           UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    [win.rootViewController.view addSubview:stage];
-    _introStage = stage;
-
-    NSString *phrase = @"AR IOS";
-    NSArray<NSNumber *> *offsetsX = @[@(-140), @(-95), @(-45), @(10), @(55), @(115)];
-    NSArray<NSNumber *> *offsetsY = @[@(-75), @(80), @(-85), @(75), @(-70), @(85)];
-    NSArray<NSNumber *> *angles   = @[@(-0.55), @(0.48), @(-0.35), @(0.42), @(-0.5), @(0.38)];
-
-    NSMutableArray<UILabel *> *charLabels = [NSMutableArray arrayWithCapacity:phrase.length];
-    CGFloat stepW = stageW / phrase.length;
-
-    for (NSUInteger i = 0; i < phrase.length; i++) {
-        NSString *ch = [phrase substringWithRange:NSMakeRange(i, 1)];
-        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(i * stepW, 0, stepW, stageH)];
-        lbl.text = ch;
-        lbl.textAlignment = NSTextAlignmentCenter;
-        lbl.textColor = [UIColor colorWithRed:0.97 green:0.88 blue:1.0 alpha:1.0];
-        lbl.font = [UIFont monospacedSystemFontOfSize:fontSz weight:UIFontWeightBlack];
-        lbl.layer.shadowColor = ARNeonBright(1.0).CGColor;
-        lbl.layer.shadowRadius = 12.0 * scale;
-        lbl.layer.shadowOpacity = 0.95;
-        lbl.layer.shadowOffset = CGSizeZero;
-
-        CGFloat sx = [offsetsX[i % offsetsX.count] doubleValue] * scale;
-        CGFloat sy = [offsetsY[i % offsetsY.count] doubleValue] * scale;
-        CGFloat rot = [angles[i % angles.count] doubleValue];
-        lbl.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(sx, sy),
-                                                CGAffineTransformMakeRotation(rot));
-        lbl.alpha = 0.0;
-        [stage addSubview:lbl];
-        [charLabels addObject:lbl];
-    }
-
-    [UIView animateWithDuration:0.75
-                          delay:0.0
-         usingSpringWithDamping:0.74
-          initialSpringVelocity:0.65
-                        options:UIViewAnimationOptionCurveEaseOut
-                     animations:^{
-        for (UILabel *lbl in charLabels) {
-            lbl.transform = CGAffineTransformIdentity;
-            lbl.alpha = 1.0;
-        }
-    } completion:^(BOOL finished) {
-        [UIView animateWithDuration:0.35 animations:^{
-            for (UILabel *lbl in charLabels) {
-                lbl.transform = CGAffineTransformMakeScale(1.10, 1.10);
-                lbl.textColor = [UIColor whiteColor];
-            }
-        } completion:^(BOOL fin2) {
-            [UIView animateWithDuration:0.25 animations:^{
-                for (UILabel *lbl in charLabels) {
-                    lbl.transform = CGAffineTransformIdentity;
-                    lbl.textColor = [UIColor colorWithRed:0.97 green:0.88 blue:1.0 alpha:1.0];
-                }
-            }];
-
-            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                NSMutableArray<UIView *> *shatterShards = [NSMutableArray array];
-                for (NSInteger s = 0; s < 14; s++) {
-                    CGFloat shardW = (18.0 + (s % 4) * 9.0) * scale;
-                    CGFloat shardH = (10.0 + (s % 3) * 7.0) * scale;
-                    CGFloat sx = (stageW * 0.15) + ((s * 37) % MAX(20, (NSInteger)(stageW * 0.7)));
-                    CGFloat sy = (stageH * 0.2) + ((s * 23) % MAX(16, (NSInteger)(stageH * 0.6)));
-                    UIView *shard = [[UIView alloc] initWithFrame:CGRectMake(sx, sy, shardW, shardH)];
-                    shard.backgroundColor = [UIColor colorWithRed:0.86 green:0.55 blue:1.0 alpha:0.65];
-                    shard.layer.borderWidth = 0.8;
-                    shard.layer.borderColor = [UIColor whiteColor].CGColor;
-                    shard.layer.cornerRadius = 2.0;
-                    [stage addSubview:shard];
-                    [shatterShards addObject:shard];
-                }
-
-                [UIView animateWithDuration:0.65
-                                      delay:0.0
-                                    options:UIViewAnimationOptionCurveEaseIn
-                                 animations:^{
-                    for (NSUInteger i = 0; i < charLabels.count; i++) {
-                        UILabel *lbl = charLabels[i];
-                        CGFloat bx = -[offsetsX[i % offsetsX.count] doubleValue] * 1.35 * scale;
-                        CGFloat by = -[offsetsY[i % offsetsY.count] doubleValue] * 1.35 * scale;
-                        CGFloat rotOut = -[angles[i % angles.count] doubleValue] * 1.5;
-                        lbl.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(bx, by),
-                                                                CGAffineTransformMakeRotation(rotOut));
-                        lbl.alpha = 0.0;
-                    }
-                    for (NSUInteger i = 0; i < shatterShards.count; i++) {
-                        UIView *shard = shatterShards[i];
-                        CGFloat dx = ((i % 2 == 0) ? 1.0 : -1.0) * (60.0 + i * 14.0) * scale;
-                        CGFloat dy = (45.0 + (i % 5) * 26.0) * scale;
-                        shard.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(dx, dy),
-                                                                  CGAffineTransformMakeRotation((i % 2 == 0 ? 1.0 : -1.0) * 1.8));
-                        shard.alpha = 0.0;
-                    }
-                } completion:^(BOOL fin3) {
-                    [stage removeFromSuperview];
-                    self->_introStage = nil;
-                    [self evaluateSavedAuthOrShowModal];
-                }];
-            });
-        }];
-    }];
 }
 
 - (void)evaluateSavedAuthOrShowModal {
@@ -964,8 +615,8 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
         }
         if (self->_authCard) {
             BOOL isLandscape = b.size.width > b.size.height;
-            CGFloat w = MIN((isLandscape ? 360.0 : 324.0) * scale, b.size.width - 32.0);
-            CGFloat h = 268.0 * scale;
+            CGFloat w = MIN((isLandscape ? 364.0 : 328.0) * scale, b.size.width - 32.0);
+            CGFloat h = 304.0 * scale;
             self->_authCard.frame = CGRectMake((b.size.width - w) * 0.5, (b.size.height - h) * 0.5, w, h);
         }
         if (self->_authorized && self->_expiryLbl) {
@@ -984,9 +635,6 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
 
 - (void)activateSessionWithWelcome:(NSString *)msg {
     _authorized = YES;
-    [self startPersistentMenuHideLoop];
-    ARKeepMeemoMenusHidden(_overlayWin);
-
     [_dimBackdrop removeFromSuperview];
     _dimBackdrop = nil;
     [self showActiveOverlays];
@@ -1071,7 +719,12 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
 }
 
 - (void)showAuthModal {
-    if (_authCard) return;
+    if (_authCard) {
+        _authCard.hidden = NO;
+        _authCard.alpha = 1.0;
+        [self ensureFloatingIconVisible];
+        return;
+    }
     _authorized = NO;
     [self removeActiveOverlays];
 
@@ -1089,8 +742,8 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     }
 
     BOOL isLandscape = b.size.width > b.size.height;
-    CGFloat w = MIN((isLandscape ? 360.0 : 324.0) * scale, b.size.width - 32.0);
-    CGFloat h = 268.0 * scale;
+    CGFloat w = MIN((isLandscape ? 364.0 : 328.0) * scale, b.size.width - 32.0);
+    CGFloat h = 304.0 * scale;
 
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - w) * 0.5,
                                                           (b.size.height - h) * 0.5,
@@ -1098,13 +751,13 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     card.backgroundColor = [UIColor colorWithRed:0.07 green:0.04 blue:0.14 alpha:0.96];
     card.layer.cornerRadius = 16.0;
     card.layer.borderWidth = 1.6;
-    card.layer.borderColor = ARNeonBright(0.95).CGColor;
+    card.layer.borderColor = ARRedTitleColor(0.95).CGColor;
     card.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                            UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    ARApplyNeonPulse(card.layer, ARNeonPurple(0.95), YES);
+    ARApplyNeonPulse(card.layer, ARRedTitleColor(0.90), NO);
 
     UIView *topNeonBar = [[UIView alloc] initWithFrame:CGRectMake(20, 0, w - 40, 3.0)];
-    topNeonBar.backgroundColor = ARNeonBright(1.0);
+    topNeonBar.backgroundColor = ARRedTitleColor(1.0);
     topNeonBar.layer.cornerRadius = 1.5;
     [card addSubview:topNeonBar];
 
@@ -1112,9 +765,9 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     UIView *logoWrap = [[UIView alloc] initWithFrame:CGRectMake((w - logoSz) * 0.5, 12, logoSz, logoSz)];
     logoWrap.layer.cornerRadius = logoSz * 0.5;
     logoWrap.layer.borderWidth = 1.4;
-    logoWrap.layer.borderColor = ARNeonBright(0.95).CGColor;
-    logoWrap.backgroundColor = [UIColor colorWithRed:0.14 green:0.07 blue:0.26 alpha:0.95];
-    logoWrap.layer.shadowColor = ARNeonPurple(1.0).CGColor;
+    logoWrap.layer.borderColor = ARRedTitleColor(0.95).CGColor;
+    logoWrap.backgroundColor = [UIColor colorWithRed:0.16 green:0.05 blue:0.10 alpha:0.95];
+    logoWrap.layer.shadowColor = ARRedTitleColor(1.0).CGColor;
     logoWrap.layer.shadowRadius = 8.0;
     logoWrap.layer.shadowOpacity = 0.85;
     logoWrap.layer.shadowOffset = CGSizeZero;
@@ -1129,7 +782,7 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     UILabel *lFb = [[UILabel alloc] initWithFrame:logoWrap.bounds];
     lFb.text = @"AR";
     lFb.textAlignment = NSTextAlignmentCenter;
-    lFb.textColor = ARNeonBright(1.0);
+    lFb.textColor = ARRedTitleColor(1.0);
     lFb.font = [UIFont monospacedSystemFontOfSize:13.5 * scale weight:UIFontWeightBlack];
     [logoWrap addSubview:lFb];
     _logoFallbackLbl = lFb;
@@ -1138,17 +791,21 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     [self fetchPanelLogo];
 
     CGFloat yCursor = 12 + logoSz + 6;
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, yCursor, w - 32, 20 * scale)];
-    title.text = @"ARIOS VIP";
-    title.textColor = [UIColor colorWithRed:0.96 green:0.88 blue:1.0 alpha:1.0];
-    title.font = [UIFont monospacedSystemFontOfSize:14.5 * scale weight:UIFontWeightBold];
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, yCursor, w - 32, 22 * scale)];
+    title.text = @"AR IOS";
+    title.textColor = ARRedTitleColor(1.0);
+    title.font = [UIFont monospacedSystemFontOfSize:16.0 * scale weight:UIFontWeightBlack];
     title.textAlignment = NSTextAlignmentCenter;
+    title.layer.shadowColor = ARRedTitleColor(0.95).CGColor;
+    title.layer.shadowRadius = 7.0;
+    title.layer.shadowOpacity = 0.85;
+    title.layer.shadowOffset = CGSizeZero;
     [card addSubview:title];
 
-    yCursor += 20 * scale;
+    yCursor += 22 * scale;
     UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, yCursor, w - 32, 16 * scale)];
     sub.text = ARText(@"Enter license key", @"Lisans anahtarını girin");
-    sub.textColor = [UIColor colorWithRed:0.78 green:0.68 blue:0.92 alpha:0.95];
+    sub.textColor = [UIColor colorWithRed:0.84 green:0.76 blue:0.95 alpha:0.95];
     sub.font = [UIFont systemFontOfSize:11.0 * scale weight:UIFontWeightMedium];
     sub.textAlignment = NSTextAlignmentCenter;
     [card addSubview:sub];
@@ -1203,17 +860,14 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     loginBtn.layer.cornerRadius = 9.0;
     loginBtn.layer.borderWidth = 1.2;
     loginBtn.layer.borderColor = ARNeonBright(0.95).CGColor;
-    loginBtn.layer.shadowColor = ARNeonPurple(0.95).CGColor;
-    loginBtn.layer.shadowRadius = 8.0;
-    loginBtn.layer.shadowOpacity = 0.75;
-    loginBtn.layer.shadowOffset = CGSizeZero;
-    [loginBtn setTitle:ARText(@"Login", @"Giriş") forState:UIControlStateNormal];
+    [loginBtn setTitle:ARText(@"Login", @"Giriş Yap") forState:UIControlStateNormal];
     [loginBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     loginBtn.titleLabel.font = [UIFont systemFontOfSize:13.0 * scale weight:UIFontWeightBold];
     [loginBtn addTarget:self action:@selector(onLoginTap) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:loginBtn];
 
-    yCursor += 46 * scale;
+    // Giris Yap ile Telegram butonu arasinda belirgin bosluk birak
+    yCursor += (38 * scale) + 16.0;
     CGFloat tgW = MIN(168.0 * scale, w - 56.0);
     UIButton *tgBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     tgBtn.frame = CGRectMake((w - tgW) * 0.5, yCursor, tgW, 30 * scale);
@@ -1229,7 +883,7 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     [card addSubview:tgBtn];
 
     yCursor += 34 * scale;
-    UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(14, yCursor, w - 28, MAX(20.0, h - yCursor - 4))];
+    UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(14, yCursor, w - 28, MAX(18.0, h - yCursor - 4))];
     st.text = @"";
     st.numberOfLines = 2;
     st.textAlignment = NSTextAlignmentCenter;
@@ -1238,15 +892,10 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     [card addSubview:st];
     _statusLbl = st;
 
-    card.alpha = 0.0;
-    card.transform = CGAffineTransformMakeScale(0.92, 0.92);
+    card.alpha = 1.0;
     [win.rootViewController.view addSubview:card];
     _authCard = card;
-
-    [UIView animateWithDuration:0.30 animations:^{
-        card.alpha = 1.0;
-        card.transform = CGAffineTransformIdentity;
-    }];
+    [self ensureFloatingIconVisible];
 }
 
 - (void)setStatusMessage:(NSString *)msg color:(UIColor *)color {
@@ -1577,23 +1226,24 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     [self showWelcomePopup:ARText(@"Guest session reset", @"Misafir oturumu sıfırlandı")];
 }
 
-// Sadece floating ikona basildiginda MeemoApp tetikleyicisini calistir
 - (void)handleIconTap {
     [self ensureFloatingIconVisible];
     if (!_authorized) {
-        [self playGlassTextAssembleThenBreak];
+        [self showAuthModal];
         return;
     }
 
+    [_startupHideTimer invalidate];
+    _startupHideTimer = nil;
+
     [self showTopResetGuestButton];
-    ARTriggerMeemoOnlyOnIconTap(_overlayWin);
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        ARKeepMeemoMenusHidden(self->_overlayWin);
-    });
+    BOOL shown = _externalMenuShown;
+    ARToggleExternalModMenuSafe(_overlayWin, &shown);
+    _externalMenuShown = shown;
 }
 
 - (void)dealloc {
-    [_keepMenuHiddenTimer invalidate];
+    [_startupHideTimer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
@@ -1601,8 +1251,5 @@ static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
 
 __attribute__((constructor))
 static void AriosEntry(void) {
-    // Linker optimizasyonunun 5.4 MB veri blogunu silmemesi icin volatile okuma
-    volatile uint8_t keepBlob = ARMeemoSignatureBlob[0] ^ ARMeemoSignatureBlob[5662309];
-    (void)keepBlob;
     [[AriosMenuKeyManager shared] beginFlow];
 }
