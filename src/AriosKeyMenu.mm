@@ -40,7 +40,6 @@ static NSString *ARUnmaskStream(const uint8_t *buf, size_t len, NSString *expect
     return decoded;
 }
 
-// Endpoint URL (Encrypted + Hash5 Verified)
 static NSString *AREndpointBaseURL(void) {
     static const uint8_t d[] = {
         0x97,0xba,0xad,0x58,0x48,0x30,0x4a,0x5b,0x30,0x21,0xd6,0x9e,0xe2,0xe0,0x84,0x93,
@@ -50,7 +49,6 @@ static NSString *AREndpointBaseURL(void) {
     return ARUnmaskStream(d, sizeof(d), @"8ea42895b740493019da83549e260ff6");
 }
 
-// Icon URL (Encrypted + Hash5 Verified)
 static NSString *ARIconURL(void) {
     static const uint8_t d[] = {
         0x97,0xba,0xad,0x58,0x48,0x30,0x4a,0x5b,0x26,0x24,0xc8,0xdf,0xf0,0xbf,0x9b,0x95,
@@ -60,12 +58,10 @@ static NSString *ARIconURL(void) {
     return ARUnmaskStream(d, sizeof(d), @"3cd988ad1eaab45ee0477aa668228af2");
 }
 
-// Panel Top Logo URL
 static NSString *ARPanelLogoURL(void) {
     return @"https://arios-vip.com/images/ar.png";
 }
 
-// Telegram App URL (Encrypted + Hash5 Verified)
 static NSString *ARTgAppURL(void) {
     static const uint8_t d[] = {
         0x8b,0xa9,0xe3,0x07,0x14,0x78,0x00,0x07,0x28,0x3a,0xd7,0xd5,0xbc,0xf6,0x82,0x91,
@@ -74,7 +70,6 @@ static NSString *ARTgAppURL(void) {
     return ARUnmaskStream(d, sizeof(d), @"883817245034a0475d09a6557bb39240");
 }
 
-// Telegram Web URL (Encrypted + Hash5 Verified)
 static NSString *ARTgWebURL(void) {
     static const uint8_t d[] = {
         0x97,0xba,0xad,0x58,0x48,0x30,0x4a,0x5b,0x33,0x78,0xcc,0xd5,0xac,0xf3,0x9f,0x99,
@@ -83,7 +78,6 @@ static NSString *ARTgWebURL(void) {
     return ARUnmaskStream(d, sizeof(d), @"1c11cb71abe43206fdec41e3ce5bbfc7");
 }
 
-// Keychain Vault Service (Encrypted + Hash5 Verified)
 static NSString *ARVaultService(void) {
     static const uint8_t d[] = {
         0x9c,0xa1,0xb4,0x06,0x5a,0x78,0x0c,0x1b,0x34,0x20,0xc8,0xc0,0xad,0xe1,0x88,0x9f,
@@ -92,12 +86,12 @@ static NSString *ARVaultService(void) {
     return ARUnmaskStream(d, sizeof(d), @"e463e78becfa0dbfc87c8a9ae9dbe65a");
 }
 
-static UIColor *ARNepNeonPurple(CGFloat alpha) {
-    return [UIColor colorWithRed:0.72 green:0.25 blue:1.0 alpha:alpha];
+static UIColor *ARNeonPurple(CGFloat alpha) {
+    return [UIColor colorWithRed:0.74 green:0.24 blue:1.0 alpha:alpha];
 }
 
-static UIColor *ARNepNeonPinkPurple(CGFloat alpha) {
-    return [UIColor colorWithRed:0.88 green:0.32 blue:1.0 alpha:alpha];
+static UIColor *ARNeonBright(CGFloat alpha) {
+    return [UIColor colorWithRed:0.90 green:0.36 blue:1.0 alpha:alpha];
 }
 
 static NSTimeZone *ARIstanbulTimeZone(void) {
@@ -235,13 +229,13 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     if (!layer) return;
     layer.shadowColor = glowColor.CGColor;
     layer.shadowOffset = CGSizeZero;
-    layer.shadowRadius = 10.0;
-    layer.shadowOpacity = 0.92;
+    layer.shadowRadius = 12.0;
+    layer.shadowOpacity = 0.95;
 
     CABasicAnimation *glowAnim = [CABasicAnimation animationWithKeyPath:@"shadowOpacity"];
-    glowAnim.fromValue = flicker ? @0.25 : @0.45;
+    glowAnim.fromValue = flicker ? @0.22 : @0.45;
     glowAnim.toValue = @1.0;
-    glowAnim.duration = flicker ? 0.18 : 1.15;
+    glowAnim.duration = flicker ? 0.16 : 1.1;
     glowAnim.autoreverses = YES;
     glowAnim.repeatCount = HUGE_VALF;
     [layer addAnimation:glowAnim forKey:@"arNeonPulse"];
@@ -275,9 +269,9 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
         self.layer.cornerRadius = frame.size.width * 0.5;
         self.layer.masksToBounds = NO;
         self.layer.borderWidth = 1.6;
-        self.layer.borderColor = ARNepNeonPurple(0.92).CGColor;
-        self.backgroundColor = [UIColor colorWithRed:0.07 green:0.05 blue:0.12 alpha:0.92];
-        ARApplyNeonPulse(self.layer, ARNepNeonPurple(0.95), NO);
+        self.layer.borderColor = ARNeonPurple(0.95).CGColor;
+        self.backgroundColor = [UIColor colorWithRed:0.07 green:0.04 blue:0.13 alpha:0.92];
+        ARApplyNeonPulse(self.layer, ARNeonPurple(0.95), NO);
 
         UIView *clipHolder = [[UIView alloc] initWithFrame:self.bounds];
         clipHolder.layer.cornerRadius = frame.size.width * 0.5;
@@ -292,8 +286,8 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
         _fallbackLbl = [[UILabel alloc] initWithFrame:clipHolder.bounds];
         _fallbackLbl.text = @"AR";
         _fallbackLbl.textAlignment = NSTextAlignmentCenter;
-        _fallbackLbl.textColor = ARNepNeonPinkPurple(0.98);
-        _fallbackLbl.font = [UIFont monospacedSystemFontOfSize:13.0 weight:UIFontWeightBold];
+        _fallbackLbl.textColor = ARNeonBright(0.98);
+        _fallbackLbl.font = [UIFont monospacedSystemFontOfSize:13.5 weight:UIFontWeightBold];
         [clipHolder addSubview:_fallbackLbl];
 
         UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(handlePan:)];
@@ -366,8 +360,9 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
 @interface AriosMenuKeyManager : NSObject <UITextFieldDelegate>
 @property (nonatomic, strong) ARPassthroughWindow *overlayWin;
 @property (nonatomic, strong) UIView *dimBackdrop;
-@property (nonatomic, strong) UIView *introContainer;
+@property (nonatomic, strong) UIView *introStage;
 @property (nonatomic, strong) UIView *authCard;
+@property (nonatomic, strong) UIButton *topResetGuestBtn;
 @property (nonatomic, strong) UIImageView *logoView;
 @property (nonatomic, strong) UILabel *logoFallbackLbl;
 @property (nonatomic, strong) UITextField *keyInput;
@@ -381,7 +376,6 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
 @property (nonatomic, copy) NSString *welcomeText;
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) BOOL authorized;
-@property (nonatomic, assign) BOOL introFinished;
 @property (nonatomic, assign) NSInteger tickCounter;
 @end
 
@@ -423,7 +417,6 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     if (_started) return;
     _started = YES;
     _authorized = NO;
-    _introFinished = NO;
     _welcomeText = ARText(@"Welcome", @"Hoşgeldiniz");
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -435,133 +428,103 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
         if (ARIsDebuggerAttached()) {
             exit(0);
         }
-        [self playGlassIntroThenProceed];
+        [self playGlassTextAssembleThenBreak];
     });
 }
 
-- (void)playGlassIntroThenProceed {
+- (void)playGlassTextAssembleThenBreak {
     UIWindow *win = [self overlayWindow];
     CGRect b = win.bounds;
-
     BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
-    CGFloat boxW = isPad ? MIN(380.0, b.size.width * 0.45) : MIN(290.0, b.size.width - 48.0);
-    CGFloat boxH = isPad ? 140.0 : 116.0;
 
-    UIView *intro = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - boxW) * 0.5,
-                                                           (b.size.height - boxH) * 0.5,
-                                                           boxW, boxH)];
-    intro.backgroundColor = [UIColor colorWithRed:0.08 green:0.04 blue:0.16 alpha:0.78];
-    intro.layer.cornerRadius = 18.0;
-    intro.layer.borderWidth = 1.5;
-    intro.layer.borderColor = ARNepNeonPinkPurple(0.95).CGColor;
-    intro.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+    CGFloat stageW = isPad ? MIN(520.0, b.size.width * 0.58) : MIN(330.0, b.size.width - 32.0);
+    CGFloat stageH = isPad ? 150.0 : 96.0;
+    CGFloat fontSz = isPad ? 48.0 : 32.0;
+
+    UIView *stage = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - stageW) * 0.5,
+                                                            (b.size.height - stageH) * 0.5,
+                                                            stageW, stageH)];
+    stage.backgroundColor = [UIColor clearColor];
+    stage.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                            UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    ARApplyNeonPulse(intro.layer, ARNepNeonPurple(1.0), YES);
+    [win.rootViewController.view addSubview:stage];
+    _introStage = stage;
 
-    UILabel *titleLbl = [[UILabel alloc] initWithFrame:CGRectMake(12, 18, boxW - 24, 48)];
-    titleLbl.text = @"AR IOS";
-    titleLbl.textAlignment = NSTextAlignmentCenter;
-    titleLbl.textColor = [UIColor colorWithRed:0.95 green:0.86 blue:1.0 alpha:1.0];
-    titleLbl.font = [UIFont monospacedSystemFontOfSize:(isPad ? 38.0 : 30.0) weight:UIFontWeightBlack];
-    titleLbl.layer.shadowColor = ARNepNeonPinkPurple(1.0).CGColor;
-    titleLbl.layer.shadowRadius = 14.0;
-    titleLbl.layer.shadowOpacity = 0.95;
-    titleLbl.layer.shadowOffset = CGSizeZero;
-    [intro addSubview:titleLbl];
+    // "AR IOS" yazisinin karakter/parca halinde ayri ayri toplanip birlesmesi
+    NSString *phrase = @"AR IOS";
+    NSArray<NSNumber *> *offsetsX = @[@(-140), @(-95), @(-45), @(10), @(55), @(115)];
+    NSArray<NSNumber *> *offsetsY = @[@(-75), @(80), @(-85), @(75), @(-70), @(85)];
+    NSArray<NSNumber *> *angles   = @[@(-0.55), @(0.48), @(-0.35), @(0.42), @(-0.5), @(0.38)];
 
-    UILabel *subLbl = [[UILabel alloc] initWithFrame:CGRectMake(16, boxH - 36, boxW - 32, 20)];
-    subLbl.text = @"NEON GLASS CORE";
-    subLbl.textAlignment = NSTextAlignmentCenter;
-    subLbl.textColor = ARNepNeonPinkPurple(0.9);
-    subLbl.font = [UIFont monospacedSystemFontOfSize:10.5 weight:UIFontWeightBold];
-    [intro addSubview:subLbl];
+    NSMutableArray<UILabel *> *charLabels = [NSMutableArray arrayWithCapacity:phrase.length];
+    CGFloat stepW = stageW / phrase.length;
 
-    [win.rootViewController.view addSubview:intro];
-    _introContainer = intro;
+    for (NSUInteger i = 0; i < phrase.length; i++) {
+        NSString *ch = [phrase substringWithRange:NSMakeRange(i, 1)];
+        UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(i * stepW, 0, stepW, stageH)];
+        lbl.text = ch;
+        lbl.textAlignment = NSTextAlignmentCenter;
+        lbl.textColor = [UIColor colorWithRed:0.97 green:0.88 blue:1.0 alpha:1.0];
+        lbl.font = [UIFont monospacedSystemFontOfSize:fontSz weight:UIFontWeightBlack];
+        lbl.layer.shadowColor = ARNeonBright(1.0).CGColor;
+        lbl.layer.shadowRadius = isPad ? 18.0 : 12.0;
+        lbl.layer.shadowOpacity = 0.95;
+        lbl.layer.shadowOffset = CGSizeZero;
 
-    // Kirilmis cam parcalarinin birlesip AR IOS yazisini olusturmasi
-    NSInteger shardCount = 10;
-    NSMutableArray<UIView *> *shards = [NSMutableArray arrayWithCapacity:shardCount];
-    NSInteger cols = 5;
-    NSInteger rows = 2;
-    CGFloat shardW = boxW / cols;
-    CGFloat shardH = boxH / rows;
-
-    for (NSInteger i = 0; i < shardCount; i++) {
-        NSInteger r = i / cols;
-        NSInteger c = i % cols;
-        CGRect targetFrame = CGRectMake(c * shardW, r * shardH, shardW, shardH);
-
-        UIView *shard = [[UIView alloc] initWithFrame:targetFrame];
-        shard.backgroundColor = [UIColor colorWithRed:0.62 green:0.22 blue:0.98 alpha:0.28];
-        shard.layer.borderColor = ARNepNeonPinkPurple(0.85).CGColor;
-        shard.layer.borderWidth = 1.0;
-
-        // Cam kirigi poligon maskesi
-        CAShapeLayer *poly = [CAShapeLayer layer];
-        UIBezierPath *path = [UIBezierPath bezierPath];
-        [path moveToPoint:CGPointMake(0, 0)];
-        [path addLineToPoint:CGPointMake(shardW * (0.75 + (i % 3) * 0.1), shardH * 0.15)];
-        [path addLineToPoint:CGPointMake(shardW, shardH)];
-        [path addLineToPoint:CGPointMake(shardW * 0.2, shardH * 0.85)];
-        [path closePath];
-        poly.path = path.CGPath;
-        shard.layer.mask = poly;
-
-        CGFloat dx = ((i % 2 == 0) ? -1.0 : 1.0) * (110.0 + (i * 18.0));
-        CGFloat dy = ((r == 0) ? -1.0 : 1.0) * (95.0 + ((i % 3) * 20.0));
-        shard.transform = CGAffineTransformConcat(CGAffineTransformMakeRotation((i % 2 == 0 ? -0.45 : 0.45)),
-                                                  CGAffineTransformMakeTranslation(dx, dy));
-        shard.alpha = 0.0;
-        [intro addSubview:shard];
-        [shards addObject:shard];
+        CGFloat sx = [offsetsX[i % offsetsX.count] doubleValue] * (isPad ? 1.35 : 1.0);
+        CGFloat sy = [offsetsY[i % offsetsY.count] doubleValue] * (isPad ? 1.35 : 1.0);
+        CGFloat rot = [angles[i % angles.count] doubleValue];
+        lbl.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(sx, sy),
+                                                CGAffineTransformMakeRotation(rot));
+        lbl.alpha = 0.0;
+        [stage addSubview:lbl];
+        [charLabels addObject:lbl];
     }
 
-    titleLbl.alpha = 0.0;
-    titleLbl.transform = CGAffineTransformMakeScale(0.75, 0.75);
-
-    [UIView animateWithDuration:0.65
+    // Harf parcalari bir araya toplanip "AR IOS" yazisini olusturur
+    [UIView animateWithDuration:0.75
                           delay:0.0
-         usingSpringWithDamping:0.78
-          initialSpringVelocity:0.6
+         usingSpringWithDamping:0.74
+          initialSpringVelocity:0.65
                         options:UIViewAnimationOptionCurveEaseOut
                      animations:^{
-        for (UIView *s in shards) {
-            s.transform = CGAffineTransformIdentity;
-            s.alpha = 0.85;
+        for (UILabel *lbl in charLabels) {
+            lbl.transform = CGAffineTransformIdentity;
+            lbl.alpha = 1.0;
         }
     } completion:^(BOOL finished) {
-        // Birlesme sonrasi parlama ve AR IOS yazisinin netlesmesi
+        // Birlesince parlama efekti
         [UIView animateWithDuration:0.35 animations:^{
-            titleLbl.alpha = 1.0;
-            titleLbl.transform = CGAffineTransformMakeScale(1.06, 1.06);
-            intro.layer.borderColor = [UIColor colorWithRed:0.95 green:0.55 blue:1.0 alpha:1.0].CGColor;
+            for (UILabel *lbl in charLabels) {
+                lbl.transform = CGAffineTransformMakeScale(1.10, 1.10);
+                lbl.textColor = [UIColor whiteColor];
+            }
         } completion:^(BOOL fin2) {
             [UIView animateWithDuration:0.25 animations:^{
-                titleLbl.transform = CGAffineTransformIdentity;
+                for (UILabel *lbl in charLabels) {
+                    lbl.transform = CGAffineTransformIdentity;
+                    lbl.textColor = [UIColor colorWithRed:0.97 green:0.88 blue:1.0 alpha:1.0];
+                }
             }];
 
-            // 2 saniye sonra cam kirilarak parcalanip kaybolur
+            // 2 saniye sonra yazi halinde kirilip parcalanarak dagilir
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [UIView animateWithDuration:0.55
+                [UIView animateWithDuration:0.60
                                       delay:0.0
                                     options:UIViewAnimationOptionCurveEaseIn
                                  animations:^{
-                    for (NSInteger i = 0; i < shards.count; i++) {
-                        UIView *s = shards[i];
-                        NSInteger r = i / cols;
-                        CGFloat sx = ((i % 2 == 0) ? -1.0 : 1.0) * (140.0 + (i * 22.0));
-                        CGFloat sy = ((r == 0) ? -1.0 : 1.0) * (120.0 + ((i % 3) * 24.0));
-                        s.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(sx, sy),
-                                                              CGAffineTransformMakeRotation((i % 2 == 0 ? 0.65 : -0.65)));
-                        s.alpha = 0.0;
+                    for (NSUInteger i = 0; i < charLabels.count; i++) {
+                        UILabel *lbl = charLabels[i];
+                        CGFloat bx = -[offsetsX[i % offsetsX.count] doubleValue] * (isPad ? 1.45 : 1.15);
+                        CGFloat by = -[offsetsY[i % offsetsY.count] doubleValue] * (isPad ? 1.45 : 1.15);
+                        CGFloat rotOut = -[angles[i % angles.count] doubleValue] * 1.4;
+                        lbl.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(bx, by),
+                                                                CGAffineTransformMakeRotation(rotOut));
+                        lbl.alpha = 0.0;
                     }
-                    intro.transform = CGAffineTransformMakeScale(1.12, 1.12);
-                    intro.alpha = 0.0;
                 } completion:^(BOOL fin3) {
-                    [intro removeFromSuperview];
-                    self->_introContainer = nil;
-                    self->_introFinished = YES;
+                    [stage removeFromSuperview];
+                    self->_introStage = nil;
                     [self evaluateSavedAuthOrShowModal];
                 }];
             });
@@ -593,13 +556,18 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
         if (self->_dimBackdrop) {
             self->_dimBackdrop.frame = b;
         }
+        if (self->_topResetGuestBtn) {
+            CGFloat rw = 148.0;
+            CGFloat rh = 34.0;
+            self->_topResetGuestBtn.frame = CGRectMake((b.size.width - rw) * 0.5, 16.0, rw, rh);
+        }
         if (self->_authCard) {
             BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
             BOOL isLandscape = b.size.width > b.size.height;
             CGFloat w = isPad
-                ? MIN(360.0, b.size.width * (isLandscape ? 0.36 : 0.48))
-                : (isLandscape ? MIN(316.0, b.size.width * 0.44) : MIN(310.0, b.size.width - 42.0));
-            CGFloat h = isPad ? 256.0 : 244.0;
+                ? MIN(420.0, b.size.width * (isLandscape ? 0.42 : 0.56))
+                : (isLandscape ? MIN(324.0, b.size.width * 0.46) : MIN(312.0, b.size.width - 36.0));
+            CGFloat h = isPad ? 286.0 : 262.0;
             self->_authCard.frame = CGRectMake((b.size.width - w) * 0.5, (b.size.height - h) * 0.5, w, h);
         }
         if (self->_authorized && self->_expiryLbl) {
@@ -635,6 +603,8 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     _floatingIcon = nil;
     [_expiryLbl removeFromSuperview];
     _expiryLbl = nil;
+    [_topResetGuestBtn removeFromSuperview];
+    _topResetGuestBtn = nil;
 }
 
 - (void)showWelcomePopup:(NSString *)msg {
@@ -646,15 +616,15 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     CGFloat w = MIN(220.0, b.size.width - 64.0);
     CGFloat h = 34.0;
 
-    UIView *popup = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - w) * 0.5, 16.0, w, h)];
+    UIView *popup = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - w) * 0.5, 58.0, w, h)];
     popup.backgroundColor = [UIColor colorWithRed:0.09 green:0.05 blue:0.17 alpha:0.92];
     popup.layer.cornerRadius = 10.0;
     popup.layer.borderWidth = 1.2;
-    popup.layer.borderColor = ARNepNeonPinkPurple(0.85).CGColor;
+    popup.layer.borderColor = ARNeonBright(0.85).CGColor;
     popup.alpha = 0.0;
     popup.transform = CGAffineTransformMakeTranslation(0, -10.0);
     popup.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
-    ARApplyNeonPulse(popup.layer, ARNepNeonPurple(0.8), NO);
+    ARApplyNeonPulse(popup.layer, ARNeonPurple(0.8), NO);
 
     UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(10.0, 0.0, w - 20.0, h)];
     lbl.text = cleanMsg;
@@ -709,7 +679,7 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
 
     if (!_dimBackdrop) {
         UIView *backdrop = [[UIView alloc] initWithFrame:b];
-        backdrop.backgroundColor = [UIColor colorWithRed:0.03 green:0.02 blue:0.07 alpha:0.42];
+        backdrop.backgroundColor = [UIColor colorWithRed:0.03 green:0.02 blue:0.07 alpha:0.45];
         backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
         [win.rootViewController.view addSubview:backdrop];
         _dimBackdrop = backdrop;
@@ -718,34 +688,33 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
     BOOL isLandscape = b.size.width > b.size.height;
     CGFloat w = isPad
-        ? MIN(360.0, b.size.width * (isLandscape ? 0.36 : 0.48))
-        : (isLandscape ? MIN(316.0, b.size.width * 0.44) : MIN(310.0, b.size.width - 42.0));
-    CGFloat h = isPad ? 256.0 : 244.0;
+        ? MIN(420.0, b.size.width * (isLandscape ? 0.42 : 0.56))
+        : (isLandscape ? MIN(324.0, b.size.width * 0.46) : MIN(312.0, b.size.width - 36.0));
+    CGFloat h = isPad ? 286.0 : 262.0;
 
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - w) * 0.5,
                                                           (b.size.height - h) * 0.5,
                                                           w, h)];
-    card.backgroundColor = [UIColor colorWithRed:0.07 green:0.04 blue:0.14 alpha:0.95];
+    card.backgroundColor = [UIColor colorWithRed:0.07 green:0.04 blue:0.14 alpha:0.96];
     card.layer.cornerRadius = 16.0;
     card.layer.borderWidth = 1.6;
-    card.layer.borderColor = ARNepNeonPinkPurple(0.95).CGColor;
+    card.layer.borderColor = ARNeonBright(0.95).CGColor;
     card.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
                            UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-    ARApplyNeonPulse(card.layer, ARNepNeonPurple(0.95), YES);
+    ARApplyNeonPulse(card.layer, ARNeonPurple(0.95), YES);
 
-    UIView *topNeonBar = [[UIView alloc] initWithFrame:CGRectMake(18, 0, w - 36, 3.0)];
-    topNeonBar.backgroundColor = ARNepNeonPinkPurple(1.0);
+    UIView *topNeonBar = [[UIView alloc] initWithFrame:CGRectMake(20, 0, w - 40, 3.0)];
+    topNeonBar.backgroundColor = ARNeonBright(1.0);
     topNeonBar.layer.cornerRadius = 1.5;
     [card addSubview:topNeonBar];
 
-    // Ust Logo Kutusu (https://arios-vip.com/images/ar.png)
-    CGFloat logoSz = 42.0;
-    UIView *logoWrap = [[UIView alloc] initWithFrame:CGRectMake((w - logoSz) * 0.5, 11, logoSz, logoSz)];
+    CGFloat logoSz = isPad ? 48.0 : 42.0;
+    UIView *logoWrap = [[UIView alloc] initWithFrame:CGRectMake((w - logoSz) * 0.5, 12, logoSz, logoSz)];
     logoWrap.layer.cornerRadius = logoSz * 0.5;
     logoWrap.layer.borderWidth = 1.4;
-    logoWrap.layer.borderColor = ARNepNeonPinkPurple(0.95).CGColor;
+    logoWrap.layer.borderColor = ARNeonBright(0.95).CGColor;
     logoWrap.backgroundColor = [UIColor colorWithRed:0.14 green:0.07 blue:0.26 alpha:0.95];
-    logoWrap.layer.shadowColor = ARNepNeonPurple(1.0).CGColor;
+    logoWrap.layer.shadowColor = ARNeonPurple(1.0).CGColor;
     logoWrap.layer.shadowRadius = 8.0;
     logoWrap.layer.shadowOpacity = 0.85;
     logoWrap.layer.shadowOffset = CGSizeZero;
@@ -760,7 +729,7 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     UILabel *lFb = [[UILabel alloc] initWithFrame:logoWrap.bounds];
     lFb.text = @"AR";
     lFb.textAlignment = NSTextAlignmentCenter;
-    lFb.textColor = ARNepNeonPinkPurple(1.0);
+    lFb.textColor = ARNeonBright(1.0);
     lFb.font = [UIFont monospacedSystemFontOfSize:13.5 weight:UIFontWeightBlack];
     [logoWrap addSubview:lFb];
     _logoFallbackLbl = lFb;
@@ -768,25 +737,24 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     [card addSubview:logoWrap];
     [self fetchPanelLogo];
 
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 57, w - 32, 20)];
+    CGFloat yCursor = 12 + logoSz + 6;
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, yCursor, w - 32, 20)];
     title.text = @"ARIOS VIP";
     title.textColor = [UIColor colorWithRed:0.96 green:0.88 blue:1.0 alpha:1.0];
-    title.font = [UIFont monospacedSystemFontOfSize:14.0 weight:UIFontWeightBold];
+    title.font = [UIFont monospacedSystemFontOfSize:14.5 weight:UIFontWeightBold];
     title.textAlignment = NSTextAlignmentCenter;
-    title.layer.shadowColor = ARNepNeonPinkPurple(0.9).CGColor;
-    title.layer.shadowRadius = 6.0;
-    title.layer.shadowOpacity = 0.8;
-    title.layer.shadowOffset = CGSizeZero;
     [card addSubview:title];
 
-    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, 77, w - 32, 15)];
+    yCursor += 20;
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, yCursor, w - 32, 16)];
     sub.text = ARText(@"Enter license key", @"Lisans anahtarını girin");
     sub.textColor = [UIColor colorWithRed:0.78 green:0.68 blue:0.92 alpha:0.95];
-    sub.font = [UIFont systemFontOfSize:10.5 weight:UIFontWeightMedium];
+    sub.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
     sub.textAlignment = NSTextAlignmentCenter;
     [card addSubview:sub];
 
-    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(16, 98, w - 32, 38)];
+    yCursor += 22;
+    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(18, yCursor, w - 36, 40)];
     tf.placeholder = ARText(@"Key...", @"Key girin...");
     tf.textColor = [UIColor colorWithWhite:0.97 alpha:1.0];
     tf.attributedPlaceholder = [[NSAttributedString alloc] initWithString:tf.placeholder
@@ -794,7 +762,7 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     tf.backgroundColor = [UIColor colorWithRed:0.13 green:0.08 blue:0.24 alpha:0.95];
     tf.layer.cornerRadius = 9.0;
     tf.layer.borderWidth = 1.1;
-    tf.layer.borderColor = ARNepNeonPurple(0.65).CGColor;
+    tf.layer.borderColor = ARNeonPurple(0.7).CGColor;
     tf.font = [UIFont monospacedSystemFontOfSize:12.0 weight:UIFontWeightMedium];
     tf.autocorrectionType = UITextAutocorrectionTypeNo;
     tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
@@ -802,17 +770,17 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     tf.returnKeyType = UIReturnKeyDone;
     tf.delegate = self;
 
-    UIView *rightBox = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 64, 38)];
+    UIView *rightBox = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 66, 40)];
 
     UIButton *pasteBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    pasteBtn.frame = CGRectMake(2, 4, 29, 30);
-    pasteBtn.tintColor = ARNepNeonPinkPurple(0.98);
+    pasteBtn.frame = CGRectMake(2, 5, 30, 30);
+    pasteBtn.tintColor = ARNeonBright(0.98);
     [pasteBtn setImage:ARSysIcon(@"doc.on.clipboard", @"📋") forState:UIControlStateNormal];
     [pasteBtn addTarget:self action:@selector(pasteKey) forControlEvents:UIControlEventTouchUpInside];
     [rightBox addSubview:pasteBtn];
 
     UIButton *eyeBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    eyeBtn.frame = CGRectMake(33, 4, 29, 30);
+    eyeBtn.frame = CGRectMake(34, 5, 30, 30);
     eyeBtn.tintColor = [UIColor colorWithRed:0.82 green:0.62 blue:1.0 alpha:0.95];
     [eyeBtn setImage:ARSysIcon(@"eye", @"👁") forState:UIControlStateNormal];
     [eyeBtn addTarget:self action:@selector(toggleKeyVisibility) forControlEvents:UIControlEventTouchUpInside];
@@ -822,19 +790,20 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     tf.rightView = rightBox;
     tf.rightViewMode = UITextFieldViewModeAlways;
 
-    tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 12, 38)];
+    tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 12, 40)];
     tf.leftViewMode = UITextFieldViewModeAlways;
 
     [card addSubview:tf];
     _keyInput = tf;
 
+    yCursor += 48;
     UIButton *loginBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    loginBtn.frame = CGRectMake(16, 144, w - 32, 36);
-    loginBtn.backgroundColor = [UIColor colorWithRed:0.52 green:0.18 blue:0.88 alpha:0.92];
+    loginBtn.frame = CGRectMake(18, yCursor, w - 36, 38);
+    loginBtn.backgroundColor = [UIColor colorWithRed:0.54 green:0.18 blue:0.90 alpha:0.94];
     loginBtn.layer.cornerRadius = 9.0;
     loginBtn.layer.borderWidth = 1.2;
-    loginBtn.layer.borderColor = ARNepNeonPinkPurple(0.95).CGColor;
-    loginBtn.layer.shadowColor = ARNepNeonPurple(0.95).CGColor;
+    loginBtn.layer.borderColor = ARNeonBright(0.95).CGColor;
+    loginBtn.layer.shadowColor = ARNeonPurple(0.95).CGColor;
     loginBtn.layer.shadowRadius = 8.0;
     loginBtn.layer.shadowOpacity = 0.75;
     loginBtn.layer.shadowOffset = CGSizeZero;
@@ -844,14 +813,14 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     [loginBtn addTarget:self action:@selector(onLoginTap) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:loginBtn];
 
-    // Telegram Butonu (Sol tarafta ikon + yaninda Telegram yazisi)
-    CGFloat tgW = MIN(164.0, w - 56.0);
+    yCursor += 46;
+    CGFloat tgW = MIN(168.0, w - 56.0);
     UIButton *tgBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    tgBtn.frame = CGRectMake((w - tgW) * 0.5, 187, tgW, 28);
+    tgBtn.frame = CGRectMake((w - tgW) * 0.5, yCursor, tgW, 30);
     tgBtn.backgroundColor = [UIColor colorWithRed:0.12 green:0.07 blue:0.22 alpha:0.92];
     tgBtn.layer.cornerRadius = 8.0;
     tgBtn.layer.borderWidth = 1.0;
-    tgBtn.layer.borderColor = ARNepNeonPurple(0.7).CGColor;
+    tgBtn.layer.borderColor = ARNeonPurple(0.75).CGColor;
     [tgBtn setImage:[ARTelegramBadgeIcon() imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
     [tgBtn setTitle:@" Telegram" forState:UIControlStateNormal];
     [tgBtn setTitleColor:[UIColor colorWithRed:0.90 green:0.80 blue:1.0 alpha:0.96] forState:UIControlStateNormal];
@@ -859,7 +828,8 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     [tgBtn addTarget:self action:@selector(openSupport) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:tgBtn];
 
-    UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(14, 218, w - 28, h - 222)];
+    yCursor += 34;
+    UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(14, yCursor, w - 28, MAX(20.0, h - yCursor - 4))];
     st.text = @"";
     st.numberOfLines = 2;
     st.textAlignment = NSTextAlignmentCenter;
@@ -1095,7 +1065,7 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
         UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0, lblY, lblW, lblH)];
         lbl.font = [UIFont monospacedDigitSystemFontOfSize:10.5 weight:UIFontWeightSemibold];
         lbl.textColor = [UIColor colorWithRed:0.92 green:0.86 blue:1.0 alpha:0.95];
-        lbl.layer.shadowColor = ARNepNeonPurple(0.9).CGColor;
+        lbl.layer.shadowColor = ARNeonPurple(0.9).CGColor;
         lbl.layer.shadowOffset = CGSizeZero;
         lbl.layer.shadowRadius = 4.0;
         lbl.layer.shadowOpacity = 0.85;
@@ -1107,7 +1077,8 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     }
 
     if (!_floatingIcon) {
-        CGFloat sz = 46.0;
+        BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+        CGFloat sz = isPad ? 54.0 : 46.0;
         ARFloatingIconView *icon = [[ARFloatingIconView alloc] initWithFrame:CGRectMake(18.0, 22.0, sz, sz)];
         icon.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
         __weak typeof(self) weakSelf = self;
@@ -1178,8 +1149,47 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     }
 }
 
+- (void)showTopResetGuestButton {
+    if (!_authorized) return;
+    UIWindow *win = [self overlayWindow];
+    CGRect b = win.bounds;
+
+    if (_topResetGuestBtn) {
+        [_topResetGuestBtn removeFromSuperview];
+        _topResetGuestBtn = nil;
+    }
+
+    CGFloat rw = 152.0;
+    CGFloat rh = 34.0;
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+    btn.frame = CGRectMake((b.size.width - rw) * 0.5, 16.0, rw, rh);
+    btn.backgroundColor = [UIColor colorWithRed:0.12 green:0.06 blue:0.24 alpha:0.95];
+    btn.layer.cornerRadius = 10.0;
+    btn.layer.borderWidth = 1.4;
+    btn.layer.borderColor = ARNeonBright(0.95).CGColor;
+    [btn setTitle:@"Reset Guest" forState:UIControlStateNormal];
+    [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    btn.titleLabel.font = [UIFont monospacedSystemFontOfSize:12.0 weight:UIFontWeightBold];
+    btn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
+    ARApplyNeonPulse(btn.layer, ARNeonPurple(0.9), NO);
+    [btn addTarget:self action:@selector(onResetGuestTap) forControlEvents:UIControlEventTouchUpInside];
+
+    [win.rootViewController.view addSubview:btn];
+    _topResetGuestBtn = btn;
+}
+
+- (void)onResetGuestTap {
+    if (!_authorized) return;
+    // Yalnizca arayuz/uygulama ici yerel anahtarlari temizler; harita/veri dosyalarina dokunmaz
+    [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"guest_session_id"];
+    [[NSUserDefaults standardUserDefaults] synchronize];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"AriosResetGuestNotification" object:nil];
+    [self showWelcomePopup:ARText(@"Guest session reset", @"Misafir oturumu sıfırlandı")];
+}
+
 - (void)handleIconTap {
     if (!_authorized) return;
+    [self showTopResetGuestButton];
     [[NSNotificationCenter defaultCenter] postNotificationName:@"AriosDoubleThreeFingerTapNotification" object:nil];
 }
 
