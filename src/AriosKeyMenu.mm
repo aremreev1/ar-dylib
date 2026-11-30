@@ -318,30 +318,32 @@ static BOOL ARIsScannedModClassOrViewName(NSString *name) {
     return NO;
 }
 
-// Acilista harici mod/imgui pencerelerini gizle; ikona basilinca geri acip one al
-static void ARSetExternalMenusVisible(BOOL visible, UIWindow *protectedWindow) {
+static BOOL ARIsProtectedOwnView(UIView *view, UIWindow *protectedWindow) {
+    if (!view) return NO;
+    if (view == protectedWindow || view == protectedWindow.rootViewController.view) return YES;
+    if ([view isDescendantOfView:protectedWindow.rootViewController.view]) return YES;
+    return NO;
+}
+
+// MeemoApp harici menulerini hep gizli tut (kendi key paneli ve ikonu disinda)
+static void ARKeepMeemoMenusHidden(UIWindow *protectedWindow) {
     for (UIWindow *w in ARAllAppWindows()) {
         if (w == protectedWindow) continue;
         NSString *wCls = NSStringFromClass([w class]);
         BOOL looksLikeModOverlay = (w.windowLevel > UIWindowLevelNormal + 1.0) ||
                                     ARIsScannedModClassOrViewName(wCls);
         if (looksLikeModOverlay) {
-            w.hidden = !visible;
-            w.alpha = visible ? 1.0 : 0.0;
-            w.userInteractionEnabled = visible;
-            if (visible) {
-                [w makeKeyAndVisible];
-            }
+            w.hidden = YES;
+            w.alpha = 0.0;
+            w.userInteractionEnabled = NO;
         } else {
             for (UIView *sub in w.subviews) {
+                if (ARIsProtectedOwnView(sub, protectedWindow)) continue;
                 NSString *subCls = NSStringFromClass([sub class]);
                 if (ARIsScannedModClassOrViewName(subCls)) {
-                    sub.hidden = !visible;
-                    sub.alpha = visible ? 1.0 : 0.0;
-                    sub.userInteractionEnabled = visible;
-                    if (visible && sub.superview) {
-                        [sub.superview bringSubviewToFront:sub];
-                    }
+                    sub.hidden = YES;
+                    sub.alpha = 0.0;
+                    sub.userInteractionEnabled = NO;
                 }
             }
         }
@@ -499,9 +501,9 @@ static void ARFireRapidThreeFingerDoubleTapBurst(UIView *view, id target, SEL ac
     });
 }
 
-static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) {
+// Sadece floating ikona basildiginda MeemoApp tetikleyicisini calistir
+static void ARTriggerMeemoOnlyOnIconTap(UIWindow *overlayWindow) {
     ARLoadMeemoFrameworkBinary();
-    ARSetExternalMenusVisible(YES, overlayWindow);
 
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     for (NSString *noteName in ARTripleDoubleTapNotifications()) {
@@ -510,7 +512,7 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
             @"fingers": @3,
             @"taps": @2,
             @"rapid": @YES,
-            @"source": @"MeemoAppTrigger"
+            @"source": @"MeemoAppIconTap"
         }];
     }
 
@@ -563,8 +565,6 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
                             id iconObj = ((id (*)(id, SEL))objc_msgSend)(inst, iconSel);
                             if ([iconObj isKindOfClass:[UIView class]]) {
                                 UIView *iconV = (UIView *)iconObj;
-                                iconV.hidden = NO;
-                                iconV.alpha = 1.0;
                                 ARFireRapidThreeFingerDoubleTapBurst(iconV, inst, NSSelectorFromString(@"show"));
                             }
                         }
@@ -716,12 +716,11 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
 @property (nonatomic, strong) UILabel *expiryLbl;
 @property (nonatomic, strong) NSTimer *watchTimer;
 @property (nonatomic, strong) NSTimer *liveTimer;
-@property (nonatomic, strong) NSTimer *startupHideTimer;
+@property (nonatomic, strong) NSTimer *keepMenuHiddenTimer;
 @property (nonatomic, strong) NSDate *expiresAt;
 @property (nonatomic, copy) NSString *welcomeText;
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) BOOL authorized;
-@property (nonatomic, assign) BOOL externalMenuUnlocked;
 @property (nonatomic, assign) NSInteger tickCounter;
 @end
 
@@ -759,11 +758,22 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
     return _overlayWin;
 }
 
+- (void)startPersistentMenuHideLoop {
+    if (_keepMenuHiddenTimer) return;
+    ARKeepMeemoMenusHidden(_overlayWin);
+    __weak typeof(self) weakSelf = self;
+    _keepMenuHiddenTimer = [NSTimer scheduledTimerWithTimeInterval:0.35 repeats:YES block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        ARKeepMeemoMenusHidden(strongSelf->_overlayWin);
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_keepMenuHiddenTimer forMode:NSRunLoopCommonModes];
+}
+
 - (void)beginFlow {
     if (_started) return;
     _started = YES;
     _authorized = NO;
-    _externalMenuUnlocked = NO;
     _welcomeText = ARText(@"Welcome", @"Hoşgeldiniz");
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -771,34 +781,26 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
                                                  name:UIDeviceOrientationDidChangeNotification
                                                object:nil];
 
-    // Acilista harici mod menulerini ilk saniyelerde gizle (ikona basilana kadar acilmasin)
-    __weak typeof(self) weakSelf = self;
-    _startupHideTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
-        __strong typeof(weakSelf) strongSelf = weakSelf;
-        if (!strongSelf) return;
-        if (strongSelf->_externalMenuUnlocked) {
-            [timer invalidate];
-            strongSelf->_startupHideTimer = nil;
-            return;
-        }
-        ARSetExternalMenusVisible(NO, strongSelf->_overlayWin);
-    }];
-    [[NSRunLoop mainRunLoop] addTimer:_startupHideTimer forMode:NSRunLoopCommonModes];
+    // MeemoApp menulerini hep gizli tut; bizim key paneli ve ikon hep calissin
+    [self startPersistentMenuHideLoop];
 
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        [self->_startupHideTimer invalidate];
-        self->_startupHideTimer = nil;
-    });
-
-    // Ikona tiklanabilmesi icin floating icon hazirlanir; key/menu penceresi acilista otomatik acilmaz
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         [self ensureFloatingIconVisible];
     });
 }
 
 - (void)ensureFloatingIconVisible {
-    if (_floatingIcon) return;
     UIWindow *win = [self overlayWindow];
+    win.hidden = NO;
+    if (_floatingIcon) {
+        if (!_floatingIcon.superview) {
+            [win.rootViewController.view addSubview:_floatingIcon];
+        }
+        _floatingIcon.hidden = NO;
+        _floatingIcon.alpha = 1.0;
+        [win.rootViewController.view bringSubviewToFront:_floatingIcon];
+        return;
+    }
     CGFloat scale = ARScreenScaleFactor(win.bounds);
     CGFloat sz = 48.0 * scale;
     ARFloatingIconView *icon = [[ARFloatingIconView alloc] initWithFrame:CGRectMake(18.0, 22.0, sz, sz)];
@@ -982,9 +984,8 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
 
 - (void)activateSessionWithWelcome:(NSString *)msg {
     _authorized = YES;
-    _externalMenuUnlocked = YES;
-    [_startupHideTimer invalidate];
-    _startupHideTimer = nil;
+    [self startPersistentMenuHideLoop];
+    ARKeepMeemoMenusHidden(_overlayWin);
 
     [_dimBackdrop removeFromSuperview];
     _dimBackdrop = nil;
@@ -993,7 +994,6 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
     [self startWatchdog];
     [[NSNotificationCenter defaultCenter] postNotificationName:@"AriosKeyAuthorizedNotification" object:nil];
     [self showTopResetGuestButton];
-    ARSimulateThreeFingerDoubleTapAndOpenMeemo(_overlayWin);
 }
 
 - (void)removeActiveOverlays {
@@ -1076,6 +1076,7 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
     [self removeActiveOverlays];
 
     UIWindow *win = [self overlayWindow];
+    win.hidden = NO;
     CGRect b = win.bounds;
     CGFloat scale = ARScreenScaleFactor(b);
 
@@ -1454,6 +1455,7 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
 - (void)showActiveOverlays {
     if (!_authorized) return;
     UIWindow *win = [self overlayWindow];
+    win.hidden = NO;
     CGRect b = win.bounds;
     CGFloat scale = ARScreenScaleFactor(b);
 
@@ -1575,21 +1577,23 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
     [self showWelcomePopup:ARText(@"Guest session reset", @"Misafir oturumu sıfırlandı")];
 }
 
+// Sadece floating ikona basildiginda MeemoApp tetikleyicisini calistir
 - (void)handleIconTap {
+    [self ensureFloatingIconVisible];
     if (!_authorized) {
         [self playGlassTextAssembleThenBreak];
         return;
     }
 
-    _externalMenuUnlocked = YES;
-    [_startupHideTimer invalidate];
-    _startupHideTimer = nil;
-
     [self showTopResetGuestButton];
-    ARSimulateThreeFingerDoubleTapAndOpenMeemo(_overlayWin);
+    ARTriggerMeemoOnlyOnIconTap(_overlayWin);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        ARKeepMeemoMenusHidden(self->_overlayWin);
+    });
 }
 
 - (void)dealloc {
+    [_keepMenuHiddenTimer invalidate];
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
