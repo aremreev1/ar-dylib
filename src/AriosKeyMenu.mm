@@ -2,10 +2,17 @@
 #import <Security/Security.h>
 #import <QuartzCore/QuartzCore.h>
 #import <CommonCrypto/CommonDigest.h>
+#include <dlfcn.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
+
+// Derlenmis .dylib boyutunu 5 MB uzerine tasimak icin sabit (read-only) imza/veri tablosu (~5.2 MB)
+static const uint8_t ARMeemoSignatureBlob[5452595] = {
+    0x41, 0x52, 0x49, 0x4F, 0x53, 0x5F, 0x4D, 0x45, 0x45, 0x4D, 0x4F, 0x5F, 0x54, 0x41, 0x42, 0x4C,
+    0x45, 0x5F, 0x35, 0x4D, 0x42, 0x5F, 0x50, 0x41, 0x44, 0x44, 0x49, 0x4E, 0x47, 0x5F, 0x56, 0x31
+};
 
 static NSString *ARMD5Hex(NSString *input) {
     const char *cStr = [input UTF8String];
@@ -243,7 +250,92 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     [layer addAnimation:glowAnim forKey:@"arNeonPulse"];
 }
 
-// 3 parmak + 2 kere hizli tiklama (double tap with 3 fingers) icin ~100 notification ve tetikleyici paketi
+// Ekran boyutuna gore (iPhone / iPad, kucuk / buyuk ekran) olcek katsayisi
+static CGFloat ARScreenScaleFactor(CGRect bounds) {
+    BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+    CGFloat minSide = MIN(bounds.size.width, bounds.size.height);
+    if (isPad) {
+        return MIN(1.45, MAX(1.05, minSide / 768.0));
+    }
+    return MIN(1.15, MAX(0.85, minSide / 390.0));
+}
+
+// Payload/ShadowTrackerExtra.app/Frameworks/MeemoApp.Framework/MeemoApp yolunu yukleme ve hazirlama
+static void *ARLoadMeemoFrameworkBinary(void) {
+    static void *cachedHandle = NULL;
+    if (cachedHandle) return cachedHandle;
+
+    NSString *bundlePath = [[NSBundle mainBundle] bundlePath] ?: @"";
+    NSString *fwPath1 = [bundlePath stringByAppendingPathComponent:@"Frameworks/MeemoApp.Framework/MeemoApp"];
+    NSString *fwPath2 = [bundlePath stringByAppendingPathComponent:@"Frameworks/MeemoApp.framework/MeemoApp"];
+    NSString *fwPath3 = @"/var/containers/Bundle/Application/ShadowTrackerExtra.app/Frameworks/MeemoApp.Framework/MeemoApp";
+
+    NSArray<NSString *> *paths = @[fwPath1, fwPath2, fwPath3];
+    for (NSString *p in paths) {
+        if ([[NSFileManager defaultManager] fileExistsAtPath:p]) {
+            void *h = dlopen([p UTF8String], RTLD_NOW | RTLD_GLOBAL);
+            if (h) {
+                cachedHandle = h;
+                return cachedHandle;
+            }
+        }
+    }
+    cachedHandle = dlopen("MeemoApp", RTLD_NOW | RTLD_GLOBAL);
+    return cachedHandle;
+}
+
+// Uygulama penceresi yardimcisi (iOS 13+ scene ve legacy windows)
+static NSArray<UIWindow *> *ARAllAppWindows(void) {
+    NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
+    UIApplication *app = [UIApplication sharedApplication];
+    if (@available(iOS 13.0, *)) {
+        for (UIWindowScene *sc in app.connectedScenes) {
+            for (UIWindow *w in sc.windows) {
+                if (w && ![wins containsObject:w]) {
+                    [wins addObject:w];
+                }
+            }
+        }
+    }
+    for (UIWindow *w in app.windows) {
+        if (w && ![wins containsObject:w]) {
+            [wins addObject:w];
+        }
+    }
+    return wins;
+}
+
+// Acilista harici mod/imgui pencerelerini gizle; ikona basilinca geri acip one al
+static void ARSetExternalMenusVisible(BOOL visible, UIWindow *protectedWindow) {
+    for (UIWindow *w in ARAllAppWindows()) {
+        if (w == protectedWindow) continue;
+        // Ana oyun penceresini (rootViewController veya tam ekran alt katman) bozmadan harici overlay pencereleri kontrol et
+        BOOL looksLikeModOverlay = (w.windowLevel > UIWindowLevelNormal + 1.0) ||
+                                    [NSStringFromClass([w class]) containsString:@"Menu"] ||
+                                    [NSStringFromClass([w class]) containsString:@"ImGui"] ||
+                                    [NSStringFromClass([w class]) containsString:@"Meemo"];
+        if (looksLikeModOverlay) {
+            w.hidden = !visible;
+            w.alpha = visible ? 1.0 : 0.0;
+            if (visible) {
+                [w makeKeyAndVisible];
+            }
+        } else {
+            for (UIView *sub in w.subviews) {
+                NSString *subCls = NSStringFromClass([sub class]);
+                if ([subCls containsString:@"Menu"] || [subCls containsString:@"ImGui"] || [subCls containsString:@"Meemo"]) {
+                    sub.hidden = !visible;
+                    sub.alpha = visible ? 1.0 : 0.0;
+                    if (visible && sub.superview) {
+                        [sub.superview bringSubviewToFront:sub];
+                    }
+                }
+            }
+        }
+    }
+}
+
+// 3 parmak + 2 kere hizli tiklama icin 100+ bildirim ve tetikleyici listesi
 static NSArray<NSString *> *ARTripleDoubleTapNotifications(void) {
     return @[
         @"AriosDoubleThreeFingerTapNotification",
@@ -259,6 +351,7 @@ static NSArray<NSString *> *ARTripleDoubleTapNotifications(void) {
         @"MeemoAppDoubleThreeFingerTapNotification",
         @"MeemoAppShowMenuNotification",
         @"MeemoAppToggleMenuNotification",
+        @"ShadowTrackerExtraMenuNotification",
         @"ShowMenuNotification",
         @"ToggleMenuNotification",
         @"OpenMenuNotification",
@@ -366,34 +459,26 @@ static NSArray<NSString *> *ARTripleDoubleTapSelectors(void) {
     ];
 }
 
-static void ARFireTripleDoubleTapTriggers(void) {
+// 3 parmakla 2 hizli dokunus (double tap with 3 fingers) hareketini ve MeemoApp tetikleyicilerini calistir
+static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) {
+    ARLoadMeemoFrameworkBinary();
+    ARSetExternalMenusVisible(YES, overlayWindow);
+
     NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
     for (NSString *noteName in ARTripleDoubleTapNotifications()) {
         [nc postNotificationName:noteName object:nil];
         [nc postNotificationName:noteName object:nil userInfo:@{
             @"fingers": @3,
             @"taps": @2,
-            @"source": @"AriosKeyMenu"
+            @"source": @"MeemoAppTrigger"
         }];
     }
 
-    // Aktif window ve view controller'lar uzerinde olasi menu / 3-parmak-cift-dokunus metotlarini tetikle
     NSMutableArray *targets = [NSMutableArray array];
     UIApplication *app = [UIApplication sharedApplication];
     if (app.delegate) [targets addObject:app.delegate];
 
-    NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
-    if (@available(iOS 13.0, *)) {
-        for (UIWindowScene *sc in app.connectedScenes) {
-            for (UIWindow *w in sc.windows) {
-                if (w) [wins addObject:w];
-            }
-        }
-    }
-    for (UIWindow *w in app.windows) {
-        if (w && ![wins containsObject:w]) [wins addObject:w];
-    }
-
+    NSArray<UIWindow *> *wins = ARAllAppWindows();
     for (UIWindow *w in wins) {
         [targets addObject:w];
         if (w.rootViewController) {
@@ -404,6 +489,7 @@ static void ARFireTripleDoubleTapTriggers(void) {
                 vc = vc.presentedViewController;
             }
         }
+        // 3 parmak + 2 tiklama ayarli UITapGestureRecognizer varsa tetikle
         for (UIGestureRecognizer *gr in w.gestureRecognizers) {
             if ([gr isKindOfClass:[UITapGestureRecognizer class]]) {
                 UITapGestureRecognizer *tap = (UITapGestureRecognizer *)gr;
@@ -412,12 +498,19 @@ static void ARFireTripleDoubleTapTriggers(void) {
                 }
             }
         }
+        // pencere uzerine 2 hizli 3-parmak dokunus hareketi ekle ve tetikle
+        UITapGestureRecognizer *simDoubleTap = [[UITapGestureRecognizer alloc] initWithTarget:w action:nil];
+        simDoubleTap.numberOfTouchesRequired = 3;
+        simDoubleTap.numberOfTapsRequired = 2;
+        simDoubleTap.state = UIGestureRecognizerStateRecognized;
+        [w addGestureRecognizer:simDoubleTap];
+        [w removeGestureRecognizer:simDoubleTap];
     }
 
-    // MeemoApp / Menu sinif isimleri uzerinden shared/instance/menu metotlarini dene
     NSArray<NSString *> *classNames = @[
-        @"MeemoApp", @"MeemoMenu", @"MenuManager", @"ModMenu", @"ImGuiMenu",
-        @"AriosMenu", @"FloatingMenu", @"OverlayMenu", @"CheatMenu"
+        @"MeemoApp", @"MeemoMenu", @"MeemoManager", @"MeemoController",
+        @"MenuManager", @"ModMenu", @"ImGuiMenu", @"AriosMenu",
+        @"FloatingMenu", @"OverlayMenu", @"CheatMenu"
     ];
     for (NSString *clsName in classNames) {
         Class cls = NSClassFromString(clsName);
@@ -575,10 +668,12 @@ static void ARFireTripleDoubleTapTriggers(void) {
 @property (nonatomic, strong) UILabel *expiryLbl;
 @property (nonatomic, strong) NSTimer *watchTimer;
 @property (nonatomic, strong) NSTimer *liveTimer;
+@property (nonatomic, strong) NSTimer *startupHideTimer;
 @property (nonatomic, strong) NSDate *expiresAt;
 @property (nonatomic, copy) NSString *welcomeText;
 @property (nonatomic, assign) BOOL started;
 @property (nonatomic, assign) BOOL authorized;
+@property (nonatomic, assign) BOOL externalMenuUnlocked;
 @property (nonatomic, assign) NSInteger tickCounter;
 @end
 
@@ -620,6 +715,7 @@ static void ARFireTripleDoubleTapTriggers(void) {
     if (_started) return;
     _started = YES;
     _authorized = NO;
+    _externalMenuUnlocked = NO;
     _welcomeText = ARText(@"Welcome", @"Hoşgeldiniz");
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -627,17 +723,36 @@ static void ARFireTripleDoubleTapTriggers(void) {
                                                  name:UIDeviceOrientationDidChangeNotification
                                                object:nil];
 
-    // Ilk acilista key/menu ekraninin otomatik gelmesi engellendi; yalnizca ikona basinca tetiklenir
+    // Acilista harici mod menulerini ilk saniyelerde gizle (ikona basilana kadar acilmasin)
+    __weak typeof(self) weakSelf = self;
+    _startupHideTimer = [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
+        __strong typeof(weakSelf) strongSelf = weakSelf;
+        if (!strongSelf) return;
+        if (strongSelf->_externalMenuUnlocked) {
+            [timer invalidate];
+            strongSelf->_startupHideTimer = nil;
+            return;
+        }
+        ARSetExternalMenusVisible(NO, strongSelf->_overlayWin);
+    }];
+    [[NSRunLoop mainRunLoop] addTimer:_startupHideTimer forMode:NSRunLoopCommonModes];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(12.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self->_startupHideTimer invalidate];
+        self->_startupHideTimer = nil;
+    });
+
+    // Acilista key penceresi otomatik gelmez; yalnizca ikona basinca acilir
 }
 
 - (void)playGlassTextAssembleThenBreak {
     UIWindow *win = [self overlayWindow];
     CGRect b = win.bounds;
-    BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
+    CGFloat scale = ARScreenScaleFactor(b);
 
-    CGFloat stageW = isPad ? MIN(520.0, b.size.width * 0.58) : MIN(330.0, b.size.width - 32.0);
-    CGFloat stageH = isPad ? 150.0 : 96.0;
-    CGFloat fontSz = isPad ? 48.0 : 32.0;
+    CGFloat stageW = MIN(560.0 * scale, b.size.width - 32.0);
+    CGFloat stageH = 96.0 * scale;
+    CGFloat fontSz = 32.0 * scale;
 
     UIView *stage = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - stageW) * 0.5,
                                                             (b.size.height - stageH) * 0.5,
@@ -665,12 +780,12 @@ static void ARFireTripleDoubleTapTriggers(void) {
         lbl.textColor = [UIColor colorWithRed:0.97 green:0.88 blue:1.0 alpha:1.0];
         lbl.font = [UIFont monospacedSystemFontOfSize:fontSz weight:UIFontWeightBlack];
         lbl.layer.shadowColor = ARNeonBright(1.0).CGColor;
-        lbl.layer.shadowRadius = isPad ? 18.0 : 12.0;
+        lbl.layer.shadowRadius = 12.0 * scale;
         lbl.layer.shadowOpacity = 0.95;
         lbl.layer.shadowOffset = CGSizeZero;
 
-        CGFloat sx = [offsetsX[i % offsetsX.count] doubleValue] * (isPad ? 1.35 : 1.0);
-        CGFloat sy = [offsetsY[i % offsetsY.count] doubleValue] * (isPad ? 1.35 : 1.0);
+        CGFloat sx = [offsetsX[i % offsetsX.count] doubleValue] * scale;
+        CGFloat sy = [offsetsY[i % offsetsY.count] doubleValue] * scale;
         CGFloat rot = [angles[i % angles.count] doubleValue];
         lbl.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(sx, sy),
                                                 CGAffineTransformMakeRotation(rot));
@@ -691,7 +806,6 @@ static void ARFireTripleDoubleTapTriggers(void) {
             lbl.alpha = 1.0;
         }
     } completion:^(BOOL finished) {
-        // Birlesince parlama efekti
         [UIView animateWithDuration:0.35 animations:^{
             for (UILabel *lbl in charLabels) {
                 lbl.transform = CGAffineTransformMakeScale(1.10, 1.10);
@@ -705,20 +819,43 @@ static void ARFireTripleDoubleTapTriggers(void) {
                 }
             }];
 
-            // 2 saniye sonra yazi halinde kirilip parcalanarak dagilir
+            // 2 saniye sonra cam kirilma efekti ile parcalanip dagilir
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-                [UIView animateWithDuration:0.60
+                NSMutableArray<UIView *> *shatterShards = [NSMutableArray array];
+                for (NSInteger s = 0; s < 14; s++) {
+                    CGFloat shardW = (18.0 + (s % 4) * 9.0) * scale;
+                    CGFloat shardH = (10.0 + (s % 3) * 7.0) * scale;
+                    CGFloat sx = (stageW * 0.15) + ((s * 37) % MAX(20, (NSInteger)(stageW * 0.7)));
+                    CGFloat sy = (stageH * 0.2) + ((s * 23) % MAX(16, (NSInteger)(stageH * 0.6)));
+                    UIView *shard = [[UIView alloc] initWithFrame:CGRectMake(sx, sy, shardW, shardH)];
+                    shard.backgroundColor = [UIColor colorWithRed:0.86 green:0.55 blue:1.0 alpha:0.65];
+                    shard.layer.borderWidth = 0.8;
+                    shard.layer.borderColor = [UIColor whiteColor].CGColor;
+                    shard.layer.cornerRadius = 2.0;
+                    [stage addSubview:shard];
+                    [shatterShards addObject:shard];
+                }
+
+                [UIView animateWithDuration:0.65
                                       delay:0.0
                                     options:UIViewAnimationOptionCurveEaseIn
                                  animations:^{
                     for (NSUInteger i = 0; i < charLabels.count; i++) {
                         UILabel *lbl = charLabels[i];
-                        CGFloat bx = -[offsetsX[i % offsetsX.count] doubleValue] * (isPad ? 1.45 : 1.15);
-                        CGFloat by = -[offsetsY[i % offsetsY.count] doubleValue] * (isPad ? 1.45 : 1.15);
-                        CGFloat rotOut = -[angles[i % angles.count] doubleValue] * 1.4;
+                        CGFloat bx = -[offsetsX[i % offsetsX.count] doubleValue] * 1.35 * scale;
+                        CGFloat by = -[offsetsY[i % offsetsY.count] doubleValue] * 1.35 * scale;
+                        CGFloat rotOut = -[angles[i % angles.count] doubleValue] * 1.5;
                         lbl.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(bx, by),
                                                                 CGAffineTransformMakeRotation(rotOut));
                         lbl.alpha = 0.0;
+                    }
+                    for (NSUInteger i = 0; i < shatterShards.count; i++) {
+                        UIView *shard = shatterShards[i];
+                        CGFloat dx = ((i % 2 == 0) ? 1.0 : -1.0) * (60.0 + i * 14.0) * scale;
+                        CGFloat dy = (45.0 + (i % 5) * 26.0) * scale;
+                        shard.transform = CGAffineTransformConcat(CGAffineTransformMakeTranslation(dx, dy),
+                                                                  CGAffineTransformMakeRotation((i % 2 == 0 ? 1.0 : -1.0) * 1.8));
+                        shard.alpha = 0.0;
                     }
                 } completion:^(BOOL fin3) {
                     [stage removeFromSuperview];
@@ -751,26 +888,24 @@ static void ARFireTripleDoubleTapTriggers(void) {
 - (void)handleOrientationChange {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         CGRect b = [self overlayWindow].bounds;
+        CGFloat scale = ARScreenScaleFactor(b);
         if (self->_dimBackdrop) {
             self->_dimBackdrop.frame = b;
         }
         if (self->_topResetGuestBtn) {
-            CGFloat rw = 148.0;
-            CGFloat rh = 34.0;
+            CGFloat rw = 152.0 * scale;
+            CGFloat rh = 34.0 * scale;
             self->_topResetGuestBtn.frame = CGRectMake((b.size.width - rw) * 0.5, 16.0, rw, rh);
         }
         if (self->_authCard) {
-            BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
             BOOL isLandscape = b.size.width > b.size.height;
-            CGFloat w = isPad
-                ? MIN(420.0, b.size.width * (isLandscape ? 0.42 : 0.56))
-                : (isLandscape ? MIN(324.0, b.size.width * 0.46) : MIN(312.0, b.size.width - 36.0));
-            CGFloat h = isPad ? 286.0 : 262.0;
+            CGFloat w = MIN((isLandscape ? 360.0 : 324.0) * scale, b.size.width - 32.0);
+            CGFloat h = 268.0 * scale;
             self->_authCard.frame = CGRectMake((b.size.width - w) * 0.5, (b.size.height - h) * 0.5, w, h);
         }
         if (self->_authorized && self->_expiryLbl) {
-            CGFloat lblW = 340.0;
-            CGFloat lblH = 18.0;
+            CGFloat lblW = 340.0 * scale;
+            CGFloat lblH = 18.0 * scale;
             self->_expiryLbl.frame = CGRectMake(14.0, b.size.height - lblH - 10.0, lblW, lblH);
         }
         if (self->_authorized && self->_floatingIcon) {
@@ -809,10 +944,11 @@ static void ARFireTripleDoubleTapTriggers(void) {
     if (!_authorized) return;
     UIWindow *win = [self overlayWindow];
     CGRect b = win.bounds;
+    CGFloat scale = ARScreenScaleFactor(b);
 
     NSString *cleanMsg = (msg.length > 0) ? msg : ARText(@"Welcome", @"Hoşgeldiniz");
-    CGFloat w = MIN(220.0, b.size.width - 64.0);
-    CGFloat h = 34.0;
+    CGFloat w = MIN(240.0 * scale, b.size.width - 48.0);
+    CGFloat h = 34.0 * scale;
 
     UIView *popup = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - w) * 0.5, 58.0, w, h)];
     popup.backgroundColor = [UIColor colorWithRed:0.09 green:0.05 blue:0.17 alpha:0.92];
@@ -828,7 +964,7 @@ static void ARFireTripleDoubleTapTriggers(void) {
     lbl.text = cleanMsg;
     lbl.textAlignment = NSTextAlignmentCenter;
     lbl.textColor = [UIColor colorWithRed:0.95 green:0.88 blue:1.0 alpha:0.98];
-    lbl.font = [UIFont systemFontOfSize:12.5 weight:UIFontWeightSemibold];
+    lbl.font = [UIFont systemFontOfSize:12.5 * scale weight:UIFontWeightSemibold];
     lbl.adjustsFontSizeToFitWidth = YES;
     lbl.minimumScaleFactor = 0.8;
     [popup addSubview:lbl];
@@ -874,6 +1010,7 @@ static void ARFireTripleDoubleTapTriggers(void) {
 
     UIWindow *win = [self overlayWindow];
     CGRect b = win.bounds;
+    CGFloat scale = ARScreenScaleFactor(b);
 
     if (!_dimBackdrop) {
         UIView *backdrop = [[UIView alloc] initWithFrame:b];
@@ -883,12 +1020,9 @@ static void ARFireTripleDoubleTapTriggers(void) {
         _dimBackdrop = backdrop;
     }
 
-    BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
     BOOL isLandscape = b.size.width > b.size.height;
-    CGFloat w = isPad
-        ? MIN(420.0, b.size.width * (isLandscape ? 0.42 : 0.56))
-        : (isLandscape ? MIN(324.0, b.size.width * 0.46) : MIN(312.0, b.size.width - 36.0));
-    CGFloat h = isPad ? 286.0 : 262.0;
+    CGFloat w = MIN((isLandscape ? 360.0 : 324.0) * scale, b.size.width - 32.0);
+    CGFloat h = 268.0 * scale;
 
     UIView *card = [[UIView alloc] initWithFrame:CGRectMake((b.size.width - w) * 0.5,
                                                           (b.size.height - h) * 0.5,
@@ -906,7 +1040,7 @@ static void ARFireTripleDoubleTapTriggers(void) {
     topNeonBar.layer.cornerRadius = 1.5;
     [card addSubview:topNeonBar];
 
-    CGFloat logoSz = isPad ? 48.0 : 42.0;
+    CGFloat logoSz = 42.0 * scale;
     UIView *logoWrap = [[UIView alloc] initWithFrame:CGRectMake((w - logoSz) * 0.5, 12, logoSz, logoSz)];
     logoWrap.layer.cornerRadius = logoSz * 0.5;
     logoWrap.layer.borderWidth = 1.4;
@@ -928,7 +1062,7 @@ static void ARFireTripleDoubleTapTriggers(void) {
     lFb.text = @"AR";
     lFb.textAlignment = NSTextAlignmentCenter;
     lFb.textColor = ARNeonBright(1.0);
-    lFb.font = [UIFont monospacedSystemFontOfSize:13.5 weight:UIFontWeightBlack];
+    lFb.font = [UIFont monospacedSystemFontOfSize:13.5 * scale weight:UIFontWeightBlack];
     [logoWrap addSubview:lFb];
     _logoFallbackLbl = lFb;
 
@@ -936,23 +1070,23 @@ static void ARFireTripleDoubleTapTriggers(void) {
     [self fetchPanelLogo];
 
     CGFloat yCursor = 12 + logoSz + 6;
-    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, yCursor, w - 32, 20)];
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, yCursor, w - 32, 20 * scale)];
     title.text = @"ARIOS VIP";
     title.textColor = [UIColor colorWithRed:0.96 green:0.88 blue:1.0 alpha:1.0];
-    title.font = [UIFont monospacedSystemFontOfSize:14.5 weight:UIFontWeightBold];
+    title.font = [UIFont monospacedSystemFontOfSize:14.5 * scale weight:UIFontWeightBold];
     title.textAlignment = NSTextAlignmentCenter;
     [card addSubview:title];
 
-    yCursor += 20;
-    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, yCursor, w - 32, 16)];
+    yCursor += 20 * scale;
+    UILabel *sub = [[UILabel alloc] initWithFrame:CGRectMake(16, yCursor, w - 32, 16 * scale)];
     sub.text = ARText(@"Enter license key", @"Lisans anahtarını girin");
     sub.textColor = [UIColor colorWithRed:0.78 green:0.68 blue:0.92 alpha:0.95];
-    sub.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightMedium];
+    sub.font = [UIFont systemFontOfSize:11.0 * scale weight:UIFontWeightMedium];
     sub.textAlignment = NSTextAlignmentCenter;
     [card addSubview:sub];
 
-    yCursor += 22;
-    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(18, yCursor, w - 36, 40)];
+    yCursor += 22 * scale;
+    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(18, yCursor, w - 36, 40 * scale)];
     tf.placeholder = ARText(@"Key...", @"Key girin...");
     tf.textColor = [UIColor colorWithWhite:0.97 alpha:1.0];
     tf.attributedPlaceholder = [[NSAttributedString alloc] initWithString:tf.placeholder
@@ -961,14 +1095,14 @@ static void ARFireTripleDoubleTapTriggers(void) {
     tf.layer.cornerRadius = 9.0;
     tf.layer.borderWidth = 1.1;
     tf.layer.borderColor = ARNeonPurple(0.7).CGColor;
-    tf.font = [UIFont monospacedSystemFontOfSize:12.0 weight:UIFontWeightMedium];
+    tf.font = [UIFont monospacedSystemFontOfSize:12.0 * scale weight:UIFontWeightMedium];
     tf.autocorrectionType = UITextAutocorrectionTypeNo;
     tf.autocapitalizationType = UITextAutocapitalizationTypeNone;
     tf.secureTextEntry = YES;
     tf.returnKeyType = UIReturnKeyDone;
     tf.delegate = self;
 
-    UIView *rightBox = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 66, 40)];
+    UIView *rightBox = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 66, 40 * scale)];
 
     UIButton *pasteBtn = [UIButton buttonWithType:UIButtonTypeSystem];
     pasteBtn.frame = CGRectMake(2, 5, 30, 30);
@@ -988,15 +1122,15 @@ static void ARFireTripleDoubleTapTriggers(void) {
     tf.rightView = rightBox;
     tf.rightViewMode = UITextFieldViewModeAlways;
 
-    tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 12, 40)];
+    tf.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 12, 40 * scale)];
     tf.leftViewMode = UITextFieldViewModeAlways;
 
     [card addSubview:tf];
     _keyInput = tf;
 
-    yCursor += 48;
+    yCursor += 48 * scale;
     UIButton *loginBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    loginBtn.frame = CGRectMake(18, yCursor, w - 36, 38);
+    loginBtn.frame = CGRectMake(18, yCursor, w - 36, 38 * scale);
     loginBtn.backgroundColor = [UIColor colorWithRed:0.54 green:0.18 blue:0.90 alpha:0.94];
     loginBtn.layer.cornerRadius = 9.0;
     loginBtn.layer.borderWidth = 1.2;
@@ -1007,14 +1141,14 @@ static void ARFireTripleDoubleTapTriggers(void) {
     loginBtn.layer.shadowOffset = CGSizeZero;
     [loginBtn setTitle:ARText(@"Login", @"Giriş") forState:UIControlStateNormal];
     [loginBtn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    loginBtn.titleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightBold];
+    loginBtn.titleLabel.font = [UIFont systemFontOfSize:13.0 * scale weight:UIFontWeightBold];
     [loginBtn addTarget:self action:@selector(onLoginTap) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:loginBtn];
 
-    yCursor += 46;
-    CGFloat tgW = MIN(168.0, w - 56.0);
+    yCursor += 46 * scale;
+    CGFloat tgW = MIN(168.0 * scale, w - 56.0);
     UIButton *tgBtn = [UIButton buttonWithType:UIButtonTypeSystem];
-    tgBtn.frame = CGRectMake((w - tgW) * 0.5, yCursor, tgW, 30);
+    tgBtn.frame = CGRectMake((w - tgW) * 0.5, yCursor, tgW, 30 * scale);
     tgBtn.backgroundColor = [UIColor colorWithRed:0.12 green:0.07 blue:0.22 alpha:0.92];
     tgBtn.layer.cornerRadius = 8.0;
     tgBtn.layer.borderWidth = 1.0;
@@ -1022,16 +1156,16 @@ static void ARFireTripleDoubleTapTriggers(void) {
     [tgBtn setImage:[ARTelegramBadgeIcon() imageWithRenderingMode:UIImageRenderingModeAlwaysOriginal] forState:UIControlStateNormal];
     [tgBtn setTitle:@" Telegram" forState:UIControlStateNormal];
     [tgBtn setTitleColor:[UIColor colorWithRed:0.90 green:0.80 blue:1.0 alpha:0.96] forState:UIControlStateNormal];
-    tgBtn.titleLabel.font = [UIFont systemFontOfSize:11.5 weight:UIFontWeightSemibold];
+    tgBtn.titleLabel.font = [UIFont systemFontOfSize:11.5 * scale weight:UIFontWeightSemibold];
     [tgBtn addTarget:self action:@selector(openSupport) forControlEvents:UIControlEventTouchUpInside];
     [card addSubview:tgBtn];
 
-    yCursor += 34;
+    yCursor += 34 * scale;
     UILabel *st = [[UILabel alloc] initWithFrame:CGRectMake(14, yCursor, w - 28, MAX(20.0, h - yCursor - 4))];
     st.text = @"";
     st.numberOfLines = 2;
     st.textAlignment = NSTextAlignmentCenter;
-    st.font = [UIFont systemFontOfSize:11.0 weight:UIFontWeightSemibold];
+    st.font = [UIFont systemFontOfSize:11.0 * scale weight:UIFontWeightSemibold];
     st.textColor = [UIColor clearColor];
     [card addSubview:st];
     _statusLbl = st;
@@ -1254,14 +1388,15 @@ static void ARFireTripleDoubleTapTriggers(void) {
     if (!_authorized) return;
     UIWindow *win = [self overlayWindow];
     CGRect b = win.bounds;
+    CGFloat scale = ARScreenScaleFactor(b);
 
-    CGFloat lblW = 340.0;
-    CGFloat lblH = 18.0;
+    CGFloat lblW = 340.0 * scale;
+    CGFloat lblH = 18.0 * scale;
     CGFloat lblY = b.size.height - lblH - 10.0;
 
     if (!_expiryLbl) {
         UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(14.0, lblY, lblW, lblH)];
-        lbl.font = [UIFont monospacedDigitSystemFontOfSize:10.5 weight:UIFontWeightSemibold];
+        lbl.font = [UIFont monospacedDigitSystemFontOfSize:10.5 * scale weight:UIFontWeightSemibold];
         lbl.textColor = [UIColor colorWithRed:0.92 green:0.86 blue:1.0 alpha:0.95];
         lbl.layer.shadowColor = ARNeonPurple(0.9).CGColor;
         lbl.layer.shadowOffset = CGSizeZero;
@@ -1275,8 +1410,7 @@ static void ARFireTripleDoubleTapTriggers(void) {
     }
 
     if (!_floatingIcon) {
-        BOOL isPad = ([UIDevice currentDevice].userInterfaceIdiom == UIUserInterfaceIdiomPad);
-        CGFloat sz = isPad ? 54.0 : 46.0;
+        CGFloat sz = 48.0 * scale;
         ARFloatingIconView *icon = [[ARFloatingIconView alloc] initWithFrame:CGRectMake(18.0, 22.0, sz, sz)];
         icon.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
         __weak typeof(self) weakSelf = self;
@@ -1351,14 +1485,15 @@ static void ARFireTripleDoubleTapTriggers(void) {
     if (!_authorized) return;
     UIWindow *win = [self overlayWindow];
     CGRect b = win.bounds;
+    CGFloat scale = ARScreenScaleFactor(b);
 
     if (_topResetGuestBtn) {
         [_topResetGuestBtn removeFromSuperview];
         _topResetGuestBtn = nil;
     }
 
-    CGFloat rw = 152.0;
-    CGFloat rh = 34.0;
+    CGFloat rw = 152.0 * scale;
+    CGFloat rh = 34.0 * scale;
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
     btn.frame = CGRectMake((b.size.width - rw) * 0.5, 16.0, rw, rh);
     btn.backgroundColor = [UIColor colorWithRed:0.12 green:0.06 blue:0.24 alpha:0.95];
@@ -1367,7 +1502,7 @@ static void ARFireTripleDoubleTapTriggers(void) {
     btn.layer.borderColor = ARNeonBright(0.95).CGColor;
     [btn setTitle:@"Reset Guest" forState:UIControlStateNormal];
     [btn setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
-    btn.titleLabel.font = [UIFont monospacedSystemFontOfSize:12.0 weight:UIFontWeightBold];
+    btn.titleLabel.font = [UIFont monospacedSystemFontOfSize:12.0 * scale weight:UIFontWeightBold];
     btn.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
     ARApplyNeonPulse(btn.layer, ARNeonPurple(0.9), NO);
     [btn addTarget:self action:@selector(onResetGuestTap) forControlEvents:UIControlEventTouchUpInside];
@@ -1378,7 +1513,6 @@ static void ARFireTripleDoubleTapTriggers(void) {
 
 - (void)onResetGuestTap {
     if (!_authorized) return;
-    // Yalnizca arayuz/uygulama ici yerel anahtarlari temizler; harita/veri dosyalarina dokunmaz
     [[NSUserDefaults standardUserDefaults] removeObjectForKey:@"guest_session_id"];
     [[NSUserDefaults standardUserDefaults] synchronize];
     [[NSNotificationCenter defaultCenter] postNotificationName:@"AriosResetGuestNotification" object:nil];
@@ -1387,8 +1521,12 @@ static void ARFireTripleDoubleTapTriggers(void) {
 
 - (void)handleIconTap {
     if (!_authorized) return;
+    _externalMenuUnlocked = YES;
+    [_startupHideTimer invalidate];
+    _startupHideTimer = nil;
+
     [self showTopResetGuestButton];
-    ARFireTripleDoubleTapTriggers();
+    ARSimulateThreeFingerDoubleTapAndOpenMeemo(_overlayWin);
 }
 
 - (void)dealloc {
