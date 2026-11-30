@@ -14,18 +14,22 @@ jobs:
 
       - name: Compile and link AR.dylib
         run: |
-          mkdir -p build
+          set -e
+          rm -rf build && mkdir -p build
+
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
           TARGET="arm64-apple-ios14.0"
 
           INCLUDE_ARGS=("-Isrc")
           FRAMEWORK_SEARCH_ARGS=()
 
-          while IFS= read -r -d '' dirpath; do
-            if [[ "$dirpath" == *.framework ]]; then
-              FRAMEWORK_SEARCH_ARGS+=("-F$(dirname "$dirpath")")
-            else
-              INCLUDE_ARGS+=("-I$dirpath")
+          while IFS= read -r -d '' fwdir; do
+            FRAMEWORK_SEARCH_ARGS+=("-F$(dirname "$fwdir")")
+          done < <(find src -type d -name "*.framework" -print0)
+
+          while IFS= read -r -d '' incdir; do
+            if [[ "$incdir" != *".framework"* ]]; then
+              INCLUDE_ARGS+=("-I$incdir")
             fi
           done < <(find src -type d -print0)
 
@@ -39,17 +43,22 @@ jobs:
           while IFS= read -r -d '' srcf; do
             OBJ_PATH="build/obj_${IDX}.o"
             IDX=$((IDX + 1))
+
+            COMMON_FLAGS=(
+              -target "$TARGET"
+              -isysroot "$SDK_PATH"
+              -Wno-deprecated-declarations
+              -Wno-c++11-narrowing
+              "${INCLUDE_ARGS[@]}"
+              "${FRAMEWORK_SEARCH_ARGS[@]}"
+            )
+
             if [[ "$srcf" == *.mm || "$srcf" == *.m ]]; then
-              clang++ -target "$TARGET" -isysroot "$SDK_PATH" \
-                -fobjc-arc -Wno-deprecated-declarations -Wno-c++11-narrowing \
-                "${INCLUDE_ARGS[@]}" "${FRAMEWORK_SEARCH_ARGS[@]}" \
-                -c "$srcf" -o "$OBJ_PATH"
+              clang++ "${COMMON_FLAGS[@]}" -fobjc-arc -c "$srcf" -o "$OBJ_PATH"
             else
-              clang++ -target "$TARGET" -isysroot "$SDK_PATH" \
-                -Wno-deprecated-declarations -Wno-c++11-narrowing \
-                "${INCLUDE_ARGS[@]}" "${FRAMEWORK_SEARCH_ARGS[@]}" \
-                -c "$srcf" -o "$OBJ_PATH"
+              clang++ "${COMMON_FLAGS[@]}" -c "$srcf" -o "$OBJ_PATH"
             fi
+
             OBJ_FILES+=("$OBJ_PATH")
           done < <(find src -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" \) -print0)
 
@@ -58,21 +67,39 @@ jobs:
             exit 1
           fi
 
-          clang++ -target "$TARGET" -isysroot "$SDK_PATH" \
-            -dynamiclib -fobjc-arc \
-            -Wl,-undefined,dynamic_lookup \
-            "${FRAMEWORK_SEARCH_ARGS[@]}" \
-            "${OBJ_FILES[@]}" "${STATIC_LIBS[@]}" \
-            -framework Foundation -framework UIKit -framework Security -framework QuartzCore \
-            -framework CFNetwork -framework Metal -framework MetalKit -framework CoreGraphics \
-            -o build/AR.dylib
+          LINK_ARGS=(
+            -target "$TARGET"
+            -isysroot "$SDK_PATH"
+            -dynamiclib
+            -fobjc-arc
+            -Wl,-undefined,dynamic_lookup
+            "${FRAMEWORK_SEARCH_ARGS[@]}"
+            "${OBJ_FILES[@]}"
+          )
 
+          if [ ${#STATIC_LIBS[@]} -gt 0 ]; then
+            LINK_ARGS+=("${STATIC_LIBS[@]}")
+          fi
+
+          LINK_ARGS+=(
+            -framework Foundation
+            -framework UIKit
+            -framework Security
+            -framework QuartzCore
+            -framework CFNetwork
+            -framework Metal
+            -framework MetalKit
+            -framework CoreGraphics
+            -o build/AR.dylib
+          )
+
+          clang++ "${LINK_ARGS[@]}"
           ls -lh build/AR.dylib
 
       - name: Upload AR.dylib artifact
         uses: actions/upload-artifact@v4
-        if: always()
+        if: success()
         with:
           name: AR.dylib
           path: build/AR.dylib
-          if-no-files-found: ignore
+          if-no-files-found: error
