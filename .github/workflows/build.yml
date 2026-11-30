@@ -12,52 +12,9 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Prepare build directory and locate source files
-        run: |
-          mkdir -p build
-          if [ -f "src/AriosMenuKey.mm" ]; then
-            KEY_SRC="src/AriosMenuKey.mm"
-          elif [ -f "src/AriosKeyMenu.mm" ]; then
-            KEY_SRC="src/AriosKeyMenu.mm"
-          else
-            echo "Hata: src/AriosMenuKey.mm veya src/AriosKeyMenu.mm bulunamadi."
-            exit 1
-          fi
-          echo "Kullanilan kaynak dosya: $KEY_SRC"
-
-      - name: Update offsets in source files
-        run: |
-          python3 - <<'EOF'
-import re
-from pathlib import Path
-
-root = Path("src")
-targets = {
-    "GUObjectArray": "0x10AEEA7E8",
-    "GName Function": "0x105487F70",
-    "GWorld Data": "0x10B103D80",
-    "GWorld Function": "0x10223CD4C",
-    "GName Data": "0x10ACADED0",
-    "ActorArray Decry fun": "0x106800304",
-}
-
-if root.exists():
-    for p in root.rglob("*"):
-        if p.suffix.lower() in {".h", ".hpp", ".mm", ".m", ".cpp", ".c"}:
-            txt = p.read_text(encoding="utf-8", errors="ignore")
-            orig = txt
-            for name, addr in targets.items():
-                underscored = name.replace(" ", "_")
-                compact = name.replace(" ", "")
-                pattern = rf"(\b(?:{re.escape(name)}|{re.escape(underscored)}|{re.escape(compact)})\b\s*=\s*)0x[0-9A-Fa-f]+"
-                txt = re.sub(pattern, rf"\g<1>{addr}", txt)
-            if txt != orig:
-                p.write_text(txt, encoding="utf-8")
-                print("Guncellendi:", p)
-EOF
-
       - name: Compile and link AR.dylib
         run: |
+          mkdir -p build
           SDK_PATH="$(xcrun --sdk iphoneos --show-sdk-path)"
           TARGET="arm64-apple-ios14.0"
 
@@ -95,9 +52,6 @@ EOF
             fi
             OBJ_FILES+=("$OBJ_PATH")
           done < <(find src -type f \( -name "*.mm" -o -name "*.m" -o -name "*.cpp" \) -print0)
-
-          echo "Derlenen dosya sayisi: ${#OBJ_FILES[@]}"
-          echo "Baglanan statik kutuphane sayisi: ${#STATIC_LIBS[@]}"
 
           if [ ${#OBJ_FILES[@]} -eq 0 ]; then
             echo "Derlenecek kaynak dosya bulunamadi."
