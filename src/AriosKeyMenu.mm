@@ -2,6 +2,8 @@
 #import <Security/Security.h>
 #import <QuartzCore/QuartzCore.h>
 #import <CommonCrypto/CommonDigest.h>
+#include <objc/message.h>
+#include <objc/runtime.h>
 #include <sys/sysctl.h>
 #include <unistd.h>
 
@@ -241,6 +243,207 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
     [layer addAnimation:glowAnim forKey:@"arNeonPulse"];
 }
 
+// 3 parmak + 2 kere hizli tiklama (double tap with 3 fingers) icin ~100 notification ve tetikleyici paketi
+static NSArray<NSString *> *ARTripleDoubleTapNotifications(void) {
+    return @[
+        @"AriosDoubleThreeFingerTapNotification",
+        @"AriosTripleDoubleTapNotification",
+        @"AriosThreeFingerDoubleTapNotification",
+        @"AriosShowMenuNotification",
+        @"AriosToggleMenuNotification",
+        @"MeemoDoubleThreeFingerTapNotification",
+        @"MeemoTripleDoubleTapNotification",
+        @"MeemoThreeFingerDoubleTapNotification",
+        @"MeemoShowMenuNotification",
+        @"MeemoToggleMenuNotification",
+        @"MeemoAppDoubleThreeFingerTapNotification",
+        @"MeemoAppShowMenuNotification",
+        @"MeemoAppToggleMenuNotification",
+        @"ShowMenuNotification",
+        @"ToggleMenuNotification",
+        @"OpenMenuNotification",
+        @"HideShowMenuNotification",
+        @"MenuToggleNotification",
+        @"MenuVisibilityChangedNotification",
+        @"kShowMenuNotification",
+        @"kToggleMenuNotification",
+        @"kOpenMenuNotification",
+        @"kThreeFingerDoubleTapNotification",
+        @"kTripleDoubleTapNotification",
+        @"kDoubleThreeFingerTapNotification",
+        @"ThreeFingerDoubleTapNotification",
+        @"ThreeFingerDoubleTap",
+        @"TripleDoubleTapNotification",
+        @"TripleDoubleTap",
+        @"DoubleThreeFingerTapNotification",
+        @"DoubleThreeFingerTap",
+        @"OnThreeFingerDoubleTap",
+        @"OnTripleDoubleTap",
+        @"OnDoubleThreeFingerTap",
+        @"ImGuiToggleMenuNotification",
+        @"ImGuiShowMenuNotification",
+        @"ImGuiMenuToggle",
+        @"ImGuiShowMenu",
+        @"ImGuiToggle",
+        @"ModMenuToggleNotification",
+        @"ModMenuShowNotification",
+        @"ModMenuOpenNotification",
+        @"ModMenuToggle",
+        @"ModMenuShow",
+        @"ModMenuOpen",
+        @"CheatMenuToggleNotification",
+        @"CheatMenuShowNotification",
+        @"CheatMenuToggle",
+        @"CheatMenuShow",
+        @"OverlayToggleNotification",
+        @"OverlayShowNotification",
+        @"OverlayMenuToggle",
+        @"OverlayMenuShow",
+        @"FloatingMenuToggleNotification",
+        @"FloatingMenuShowNotification",
+        @"FloatingMenuToggle",
+        @"FloatingMenuShow",
+        @"MenuShowHideNotification",
+        @"MenuStateToggleNotification",
+        @"TriggerMenuNotification",
+        @"RequestToggleMenuNotification",
+        @"RequestShowMenuNotification",
+        @"GestureThreeFingerDoubleTap",
+        @"GestureTripleDoubleTap",
+        @"GestureDoubleThreeFingerTap",
+        @"TouchThreeFingerDoubleTap",
+        @"TouchTripleDoubleTap",
+        @"TouchDoubleThreeFingerTap",
+        @"MultiTouchDoubleTapNotification",
+        @"ThreeFingerTapTwiceNotification",
+        @"TapThreeFingersTwiceNotification",
+        @"ThreeFingerDoubleClickNotification",
+        @"DoubleTapThreeFingersNotification",
+        @"DoubleTap3FingersNotification",
+        @"3FingerDoubleTapNotification",
+        @"3FingerDoubleTap",
+        @"TripleTapThreeFingersNotification",
+        @"kMenuToggleNotification",
+        @"kMenuShowNotification",
+        @"kModMenuToggleNotification",
+        @"kModMenuShowNotification",
+        @"kImGuiToggleMenu",
+        @"kImGuiShowMenu",
+        @"ShowCheatMenu",
+        @"ToggleCheatMenu",
+        @"ShowModMenu",
+        @"ToggleModMenu",
+        @"ShowOverlayMenu",
+        @"ToggleOverlayMenu",
+        @"ShowImGuiMenu",
+        @"ToggleImGuiMenu",
+        @"ShowFloatingMenu",
+        @"ToggleFloatingMenu",
+        @"ShowPanelNotification",
+        @"TogglePanelNotification",
+        @"OpenPanelNotification",
+        @"ShowUIKeyNotification",
+        @"ToggleUIKeyNotification",
+        @"MenuDidToggleNotification",
+        @"MenuWillToggleNotification"
+    ];
+}
+
+static NSArray<NSString *> *ARTripleDoubleTapSelectors(void) {
+    return @[
+        @"toggleMenu", @"showMenu", @"openMenu", @"hideMenu", @"closeMenu",
+        @"switchMenu", @"menuToggle", @"showModMenu", @"toggleModMenu",
+        @"showImGuiMenu", @"toggleImGuiMenu", @"showCheatMenu", @"toggleCheatMenu",
+        @"showOverlay", @"toggleOverlay", @"showFloatingMenu", @"toggleFloatingMenu",
+        @"handleThreeFingerDoubleTap", @"handleTripleDoubleTap", @"handleDoubleThreeFingerTap",
+        @"onThreeFingerDoubleTap", @"onTripleDoubleTap", @"onDoubleThreeFingerTap",
+        @"threeFingerDoubleTap", @"tripleDoubleTap", @"doubleThreeFingerTap",
+        @"triggerThreeFingerDoubleTap", @"triggerTripleDoubleTap", @"triggerDoubleThreeFingerTap",
+        @"didReceiveThreeFingerDoubleTap", @"didReceiveTripleDoubleTap",
+        @"threeFingerDoubleTapAction", @"tripleDoubleTapAction", @"doubleThreeFingerTapAction",
+        @"showMeemoMenu", @"toggleMeemoMenu", @"openMeemoMenu",
+        @"showAriosMenu", @"toggleAriosMenu", @"openAriosMenu"
+    ];
+}
+
+static void ARFireTripleDoubleTapTriggers(void) {
+    NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
+    for (NSString *noteName in ARTripleDoubleTapNotifications()) {
+        [nc postNotificationName:noteName object:nil];
+        [nc postNotificationName:noteName object:nil userInfo:@{
+            @"fingers": @3,
+            @"taps": @2,
+            @"source": @"AriosKeyMenu"
+        }];
+    }
+
+    // Aktif window ve view controller'lar uzerinde olasi menu / 3-parmak-cift-dokunus metotlarini tetikle
+    NSMutableArray *targets = [NSMutableArray array];
+    UIApplication *app = [UIApplication sharedApplication];
+    if (app.delegate) [targets addObject:app.delegate];
+
+    NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
+    if (@available(iOS 13.0, *)) {
+        for (UIWindowScene *sc in app.connectedScenes) {
+            for (UIWindow *w in sc.windows) {
+                if (w) [wins addObject:w];
+            }
+        }
+    }
+    for (UIWindow *w in app.windows) {
+        if (w && ![wins containsObject:w]) [wins addObject:w];
+    }
+
+    for (UIWindow *w in wins) {
+        [targets addObject:w];
+        if (w.rootViewController) {
+            [targets addObject:w.rootViewController];
+            UIViewController *vc = w.rootViewController.presentedViewController;
+            while (vc) {
+                [targets addObject:vc];
+                vc = vc.presentedViewController;
+            }
+        }
+        for (UIGestureRecognizer *gr in w.gestureRecognizers) {
+            if ([gr isKindOfClass:[UITapGestureRecognizer class]]) {
+                UITapGestureRecognizer *tap = (UITapGestureRecognizer *)gr;
+                if (tap.numberOfTouchesRequired == 3 && tap.numberOfTapsRequired == 2) {
+                    tap.state = UIGestureRecognizerStateRecognized;
+                }
+            }
+        }
+    }
+
+    // MeemoApp / Menu sinif isimleri uzerinden shared/instance/menu metotlarini dene
+    NSArray<NSString *> *classNames = @[
+        @"MeemoApp", @"MeemoMenu", @"MenuManager", @"ModMenu", @"ImGuiMenu",
+        @"AriosMenu", @"FloatingMenu", @"OverlayMenu", @"CheatMenu"
+    ];
+    for (NSString *clsName in classNames) {
+        Class cls = NSClassFromString(clsName);
+        if (cls) {
+            [targets addObject:cls];
+            for (NSString *factorySel in @[@"shared", @"sharedInstance", @"defaultCenter", @"instance", @"current"]) {
+                SEL fs = NSSelectorFromString(factorySel);
+                if ([cls respondsToSelector:fs]) {
+                    id inst = ((id (*)(id, SEL))objc_msgSend)(cls, fs);
+                    if (inst) [targets addObject:inst];
+                }
+            }
+        }
+    }
+
+    NSArray<NSString *> *selNames = ARTripleDoubleTapSelectors();
+    for (id obj in targets) {
+        for (NSString *sName in selNames) {
+            SEL sel = NSSelectorFromString(sName);
+            if (sel && [obj respondsToSelector:sel]) {
+                ((void (*)(id, SEL))objc_msgSend)(obj, sel);
+            }
+        }
+    }
+}
+
 @interface ARPassthroughWindow : UIWindow
 @end
 
@@ -424,12 +627,7 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
                                                  name:UIDeviceOrientationDidChangeNotification
                                                object:nil];
 
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(5.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-        if (ARIsDebuggerAttached()) {
-            exit(0);
-        }
-        [self playGlassTextAssembleThenBreak];
-    });
+    // Ilk acilista key/menu ekraninin otomatik gelmesi engellendi; yalnizca ikona basinca tetiklenir
 }
 
 - (void)playGlassTextAssembleThenBreak {
@@ -1190,7 +1388,7 @@ static void ARApplyNeonPulse(CALayer *layer, UIColor *glowColor, BOOL flicker) {
 - (void)handleIconTap {
     if (!_authorized) return;
     [self showTopResetGuestButton];
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"AriosDoubleThreeFingerTapNotification" object:nil];
+    ARFireTripleDoubleTapTriggers();
 }
 
 - (void)dealloc {
