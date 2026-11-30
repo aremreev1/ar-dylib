@@ -8,10 +8,11 @@
 #include <sys/sysctl.h>
 #include <unistd.h>
 
-// Derlenmis .dylib boyutunu 5 MB uzerine tasimak icin sabit (read-only) imza/veri tablosu (~5.2 MB)
-static const uint8_t ARMeemoSignatureBlob[5452595] = {
+// Linker'in dead-strip ile silmesini engellemek icin __DATA segmentine sabitlenen ~5.4 MB veri blogu
+__attribute__((used, section("__DATA,__arios_pad")))
+static const uint8_t ARMeemoSignatureBlob[5662310] = {
     0x41, 0x52, 0x49, 0x4F, 0x53, 0x5F, 0x4D, 0x45, 0x45, 0x4D, 0x4F, 0x5F, 0x54, 0x41, 0x42, 0x4C,
-    0x45, 0x5F, 0x35, 0x4D, 0x42, 0x5F, 0x50, 0x41, 0x44, 0x44, 0x49, 0x4E, 0x47, 0x5F, 0x56, 0x31
+    0x45, 0x5F, 0x35, 0x4D, 0x42, 0x5F, 0x50, 0x41, 0x44, 0x44, 0x49, 0x4E, 0x47, 0x5F, 0x56, 0x32
 };
 
 static NSString *ARMD5Hex(NSString *input) {
@@ -284,7 +285,6 @@ static void *ARLoadMeemoFrameworkBinary(void) {
     return cachedHandle;
 }
 
-// Uygulama penceresi yardimcisi (iOS 13+ scene ve legacy windows)
 static NSArray<UIWindow *> *ARAllAppWindows(void) {
     NSMutableArray<UIWindow *> *wins = [NSMutableArray array];
     UIApplication *app = [UIApplication sharedApplication];
@@ -305,27 +305,40 @@ static NSArray<UIWindow *> *ARAllAppWindows(void) {
     return wins;
 }
 
+static BOOL ARIsScannedModClassOrViewName(NSString *name) {
+    if (name.length == 0) return NO;
+    NSArray<NSString *> *tokens = @[
+        @"Menu", @"ImGui", @"Meemo", @"PauseGuard", @"HideFunsion",
+        @"FTNotificationIndicator", @"FTToastIndicator", @"ESPOverlay",
+        @"V_tapHandler", @"V_menuIconView", @"menuIconView", @"ShowDemoWindow", @"MyHelpMenu"
+    ];
+    for (NSString *t in tokens) {
+        if ([name containsString:t]) return YES;
+    }
+    return NO;
+}
+
 // Acilista harici mod/imgui pencerelerini gizle; ikona basilinca geri acip one al
 static void ARSetExternalMenusVisible(BOOL visible, UIWindow *protectedWindow) {
     for (UIWindow *w in ARAllAppWindows()) {
         if (w == protectedWindow) continue;
-        // Ana oyun penceresini (rootViewController veya tam ekran alt katman) bozmadan harici overlay pencereleri kontrol et
+        NSString *wCls = NSStringFromClass([w class]);
         BOOL looksLikeModOverlay = (w.windowLevel > UIWindowLevelNormal + 1.0) ||
-                                    [NSStringFromClass([w class]) containsString:@"Menu"] ||
-                                    [NSStringFromClass([w class]) containsString:@"ImGui"] ||
-                                    [NSStringFromClass([w class]) containsString:@"Meemo"];
+                                    ARIsScannedModClassOrViewName(wCls);
         if (looksLikeModOverlay) {
             w.hidden = !visible;
             w.alpha = visible ? 1.0 : 0.0;
+            w.userInteractionEnabled = visible;
             if (visible) {
                 [w makeKeyAndVisible];
             }
         } else {
             for (UIView *sub in w.subviews) {
                 NSString *subCls = NSStringFromClass([sub class]);
-                if ([subCls containsString:@"Menu"] || [subCls containsString:@"ImGui"] || [subCls containsString:@"Meemo"]) {
+                if (ARIsScannedModClassOrViewName(subCls)) {
                     sub.hidden = !visible;
                     sub.alpha = visible ? 1.0 : 0.0;
+                    sub.userInteractionEnabled = visible;
                     if (visible && sub.superview) {
                         [sub.superview bringSubviewToFront:sub];
                     }
@@ -335,7 +348,6 @@ static void ARSetExternalMenusVisible(BOOL visible, UIWindow *protectedWindow) {
     }
 }
 
-// 3 parmak + 2 kere hizli tiklama icin 100+ bildirim ve tetikleyici listesi
 static NSArray<NSString *> *ARTripleDoubleTapNotifications(void) {
     return @[
         @"AriosDoubleThreeFingerTapNotification",
@@ -438,7 +450,11 @@ static NSArray<NSString *> *ARTripleDoubleTapNotifications(void) {
         @"ShowUIKeyNotification",
         @"ToggleUIKeyNotification",
         @"MenuDidToggleNotification",
-        @"MenuWillToggleNotification"
+        @"MenuWillToggleNotification",
+        @"ImGuiLoadShowNotification",
+        @"ImGuiLoadToggleNotification",
+        @"MeemoMenuIconTappedNotification",
+        @"MeemoThreeFingerDoubleTapTriggered"
     ];
 }
 
@@ -455,11 +471,34 @@ static NSArray<NSString *> *ARTripleDoubleTapSelectors(void) {
         @"didReceiveThreeFingerDoubleTap", @"didReceiveTripleDoubleTap",
         @"threeFingerDoubleTapAction", @"tripleDoubleTapAction", @"doubleThreeFingerTapAction",
         @"showMeemoMenu", @"toggleMeemoMenu", @"openMeemoMenu",
-        @"showAriosMenu", @"toggleAriosMenu", @"openAriosMenu"
+        @"showAriosMenu", @"toggleAriosMenu", @"openAriosMenu",
+        @"initTapGes", @"show", @"hide", @"vna", @"menuIconView",
+        @"onTapGestureRecognized:", @"onPanGuestureRecognized:", @"updateMenuIconAlpha:"
     ];
 }
 
-// 3 parmakla 2 hizli dokunus (double tap with 3 fingers) hareketini ve MeemoApp tetikleyicilerini calistir
+static void ARFireRapidThreeFingerDoubleTapBurst(UIView *view, id target, SEL action) {
+    if (!view) return;
+    UITapGestureRecognizer *tap1 = [[UITapGestureRecognizer alloc] initWithTarget:target action:action];
+    tap1.numberOfTouchesRequired = 3;
+    tap1.numberOfTapsRequired = 2;
+    tap1.state = UIGestureRecognizerStateRecognized;
+    [view addGestureRecognizer:tap1];
+
+    UITapGestureRecognizer *tap2 = [[UITapGestureRecognizer alloc] initWithTarget:target action:action];
+    tap2.numberOfTouchesRequired = 3;
+    tap2.numberOfTapsRequired = 2;
+    tap2.state = UIGestureRecognizerStateRecognized;
+    [view addGestureRecognizer:tap2];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.04 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        tap1.state = UIGestureRecognizerStateEnded;
+        tap2.state = UIGestureRecognizerStateEnded;
+        [view removeGestureRecognizer:tap1];
+        [view removeGestureRecognizer:tap2];
+    });
+}
+
 static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) {
     ARLoadMeemoFrameworkBinary();
     ARSetExternalMenusVisible(YES, overlayWindow);
@@ -470,6 +509,7 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
         [nc postNotificationName:noteName object:nil userInfo:@{
             @"fingers": @3,
             @"taps": @2,
+            @"rapid": @YES,
             @"source": @"MeemoAppTrigger"
         }];
     }
@@ -480,6 +520,7 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
 
     NSArray<UIWindow *> *wins = ARAllAppWindows();
     for (UIWindow *w in wins) {
+        if (w == overlayWindow) continue;
         [targets addObject:w];
         if (w.rootViewController) {
             [targets addObject:w.rootViewController];
@@ -489,7 +530,6 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
                 vc = vc.presentedViewController;
             }
         }
-        // 3 parmak + 2 tiklama ayarli UITapGestureRecognizer varsa tetikle
         for (UIGestureRecognizer *gr in w.gestureRecognizers) {
             if ([gr isKindOfClass:[UITapGestureRecognizer class]]) {
                 UITapGestureRecognizer *tap = (UITapGestureRecognizer *)gr;
@@ -498,29 +538,37 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
                 }
             }
         }
-        // pencere uzerine 2 hizli 3-parmak dokunus hareketi ekle ve tetikle
-        UITapGestureRecognizer *simDoubleTap = [[UITapGestureRecognizer alloc] initWithTarget:w action:nil];
-        simDoubleTap.numberOfTouchesRequired = 3;
-        simDoubleTap.numberOfTapsRequired = 2;
-        simDoubleTap.state = UIGestureRecognizerStateRecognized;
-        [w addGestureRecognizer:simDoubleTap];
-        [w removeGestureRecognizer:simDoubleTap];
+        ARFireRapidThreeFingerDoubleTapBurst(w, w, nil);
     }
 
     NSArray<NSString *> *classNames = @[
         @"MeemoApp", @"MeemoMenu", @"MeemoManager", @"MeemoController",
         @"MenuManager", @"ModMenu", @"ImGuiMenu", @"AriosMenu",
-        @"FloatingMenu", @"OverlayMenu", @"CheatMenu"
+        @"FloatingMenu", @"OverlayMenu", @"CheatMenu",
+        @"ImGuiLoad", @"V_tapHandler", @"V_menuIconView",
+        @"HideFunsion", @"FTNotificationIndicator", @"FTToastIndicator", @"PauseGuard"
     ];
     for (NSString *clsName in classNames) {
         Class cls = NSClassFromString(clsName);
         if (cls) {
             [targets addObject:cls];
-            for (NSString *factorySel in @[@"shared", @"sharedInstance", @"defaultCenter", @"instance", @"current"]) {
+            for (NSString *factorySel in @[@"shared", @"share", @"sharedInstance", @"sharedManager", @"defaultCenter", @"instance", @"current"]) {
                 SEL fs = NSSelectorFromString(factorySel);
                 if ([cls respondsToSelector:fs]) {
                     id inst = ((id (*)(id, SEL))objc_msgSend)(cls, fs);
-                    if (inst) [targets addObject:inst];
+                    if (inst) {
+                        [targets addObject:inst];
+                        SEL iconSel = NSSelectorFromString(@"menuIconView");
+                        if ([inst respondsToSelector:iconSel]) {
+                            id iconObj = ((id (*)(id, SEL))objc_msgSend)(inst, iconSel);
+                            if ([iconObj isKindOfClass:[UIView class]]) {
+                                UIView *iconV = (UIView *)iconObj;
+                                iconV.hidden = NO;
+                                iconV.alpha = 1.0;
+                                ARFireRapidThreeFingerDoubleTapBurst(iconV, inst, NSSelectorFromString(@"show"));
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -742,10 +790,29 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
         self->_startupHideTimer = nil;
     });
 
-    // Acilista key penceresi otomatik gelmez; yalnizca ikona basinca acilir
+    // Ikona tiklanabilmesi icin floating icon hazirlanir; key/menu penceresi acilista otomatik acilmaz
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [self ensureFloatingIconVisible];
+    });
+}
+
+- (void)ensureFloatingIconVisible {
+    if (_floatingIcon) return;
+    UIWindow *win = [self overlayWindow];
+    CGFloat scale = ARScreenScaleFactor(win.bounds);
+    CGFloat sz = 48.0 * scale;
+    ARFloatingIconView *icon = [[ARFloatingIconView alloc] initWithFrame:CGRectMake(18.0, 22.0, sz, sz)];
+    icon.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
+    __weak typeof(self) weakSelf = self;
+    icon.onTap = ^{
+        [weakSelf handleIconTap];
+    };
+    [win.rootViewController.view addSubview:icon];
+    _floatingIcon = icon;
 }
 
 - (void)playGlassTextAssembleThenBreak {
+    if (_introStage) return;
     UIWindow *win = [self overlayWindow];
     CGRect b = win.bounds;
     CGFloat scale = ARScreenScaleFactor(b);
@@ -763,7 +830,6 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
     [win.rootViewController.view addSubview:stage];
     _introStage = stage;
 
-    // "AR IOS" yazisinin karakter/parca halinde ayri ayri toplanip birlesmesi
     NSString *phrase = @"AR IOS";
     NSArray<NSNumber *> *offsetsX = @[@(-140), @(-95), @(-45), @(10), @(55), @(115)];
     NSArray<NSNumber *> *offsetsY = @[@(-75), @(80), @(-85), @(75), @(-70), @(85)];
@@ -794,7 +860,6 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
         [charLabels addObject:lbl];
     }
 
-    // Harf parcalari bir araya toplanip "AR IOS" yazisini olusturur
     [UIView animateWithDuration:0.75
                           delay:0.0
          usingSpringWithDamping:0.74
@@ -819,7 +884,6 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
                 }
             }];
 
-            // 2 saniye sonra cam kirilma efekti ile parcalanip dagilir
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                 NSMutableArray<UIView *> *shatterShards = [NSMutableArray array];
                 for (NSInteger s = 0; s < 14; s++) {
@@ -880,7 +944,6 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
         [self verifyKey:savedKey silent:YES];
     } else {
         self->_authorized = NO;
-        [self removeActiveOverlays];
         [self showAuthModal];
     }
 }
@@ -908,7 +971,7 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
             CGFloat lblH = 18.0 * scale;
             self->_expiryLbl.frame = CGRectMake(14.0, b.size.height - lblH - 10.0, lblW, lblH);
         }
-        if (self->_authorized && self->_floatingIcon) {
+        if (self->_floatingIcon) {
             CGFloat sz = self->_floatingIcon.bounds.size.width;
             CGFloat cx = MIN(MAX(self->_floatingIcon.center.x, sz * 0.5 + 8.0), b.size.width - sz * 0.5 - 8.0);
             CGFloat cy = MIN(MAX(self->_floatingIcon.center.y, sz * 0.5 + 8.0), b.size.height - sz * 0.5 - 8.0);
@@ -919,12 +982,18 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
 
 - (void)activateSessionWithWelcome:(NSString *)msg {
     _authorized = YES;
+    _externalMenuUnlocked = YES;
+    [_startupHideTimer invalidate];
+    _startupHideTimer = nil;
+
     [_dimBackdrop removeFromSuperview];
     _dimBackdrop = nil;
     [self showActiveOverlays];
     [self showWelcomePopup:msg];
     [self startWatchdog];
     [[NSNotificationCenter defaultCenter] postNotificationName:@"AriosKeyAuthorizedNotification" object:nil];
+    [self showTopResetGuestButton];
+    ARSimulateThreeFingerDoubleTapAndOpenMeemo(_overlayWin);
 }
 
 - (void)removeActiveOverlays {
@@ -932,8 +1001,6 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
     _watchTimer = nil;
     [_liveTimer invalidate];
     _liveTimer = nil;
-    [_floatingIcon removeFromSuperview];
-    _floatingIcon = nil;
     [_expiryLbl removeFromSuperview];
     _expiryLbl = nil;
     [_topResetGuestBtn removeFromSuperview];
@@ -1409,18 +1476,7 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
         _expiryLbl = lbl;
     }
 
-    if (!_floatingIcon) {
-        CGFloat sz = 48.0 * scale;
-        ARFloatingIconView *icon = [[ARFloatingIconView alloc] initWithFrame:CGRectMake(18.0, 22.0, sz, sz)];
-        icon.autoresizingMask = UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleBottomMargin;
-        __weak typeof(self) weakSelf = self;
-        icon.onTap = ^{
-            [weakSelf handleIconTap];
-        };
-        [win.rootViewController.view addSubview:icon];
-        _floatingIcon = icon;
-    }
-
+    [self ensureFloatingIconVisible];
     [self refreshExpiryText];
     [self startLiveClock];
 }
@@ -1520,7 +1576,11 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
 }
 
 - (void)handleIconTap {
-    if (!_authorized) return;
+    if (!_authorized) {
+        [self playGlassTextAssembleThenBreak];
+        return;
+    }
+
     _externalMenuUnlocked = YES;
     [_startupHideTimer invalidate];
     _startupHideTimer = nil;
@@ -1537,5 +1597,8 @@ static void ARSimulateThreeFingerDoubleTapAndOpenMeemo(UIWindow *overlayWindow) 
 
 __attribute__((constructor))
 static void AriosEntry(void) {
+    // Linker optimizasyonunun 5.4 MB veri blogunu silmemesi icin volatile okuma
+    volatile uint8_t keepBlob = ARMeemoSignatureBlob[0] ^ ARMeemoSignatureBlob[5662309];
+    (void)keepBlob;
     [[AriosMenuKeyManager shared] beginFlow];
 }
